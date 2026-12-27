@@ -64,9 +64,11 @@ fn palette_from_info(path: &str, info: &png::Info<'_>) -> Result<Vec<Rgba>> {
         .ok_or_else(|| image_err(path, "indexed PNG is missing its PLTE chunk"))?;
     let trns = info.trns.as_deref().unwrap_or(&[]);
     Ok(plte
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .enumerate()
-        .map(|(i, c)| [c[0], c[1], c[2], trns.get(i).copied().unwrap_or(u8::MAX)])
+        .map(|(i, &[r, g, b])| [r, g, b, trns.get(i).copied().unwrap_or(u8::MAX)])
         .collect())
 }
 
