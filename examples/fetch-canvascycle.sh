@@ -3,7 +3,8 @@
 #
 # Scenes sharing a number (V08, V08AM, V08PM, V08RAIN, ...) are variants of one location and are
 # assembled into a pack: examples/canvascycle/<pack>/{pack.json,variants/<variant>/...}.
-# Remaining scenes become mono-layer scene directories: examples/canvascycle/<NAME>/.
+# Remaining scenes become mono-layer scene directories: examples/canvascycle/<scene>/.
+# Directory names are the snake_cased scene part of the title (before ` - `).
 # Every scene directory holds `manifest.json` + `scene.png`. Sources land in
 # examples/canvascycle/source (git-ignored).
 set -euo pipefail
@@ -49,7 +50,9 @@ open(path, "a").write("\n")
 PY
     echo "$name -> pack $pack, variant $variant"
   else
-    cycl transform "source/$name.LBM.json" --out "$name" --title "$title"
-    echo "$name -> scene: $title"
+    dir=$(slug <<<"${title%% - *}")
+    [ ! -e "$dir" ] || { echo "directory name collision: $dir ($name)" >&2; exit 1; }
+    cycl transform "source/$name.LBM.json" --out "$dir" --title "$title"
+    echo "$name -> scene $dir: $title"
   fi
 done <<<"$scenes"
