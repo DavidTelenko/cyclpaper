@@ -43,13 +43,12 @@ cycl play <PATH> [OPTIONS]
 
 ### `cycl transform`
 
-Converts legacy sources (IFF/LBM `CRNG`/`CCRT`/`DRNG` or `canvascycle`-derived JSON fixtures) into indexed `PNG` + `*.cycle.json` (or a pack tree).
+Converts legacy sources (IFF/LBM `CRNG`/`CCRT`/`DRNG` or `canvascycle`-derived JSON fixtures) into indexed `scene.png` + `manifest.json` (written into `--out`) (or a pack tree).
 
 ```text
 cycl transform <INPUT> --out <DIR> [OPTIONS]
   --from <auto|canvascycle>      Source parser [default: auto] (IFF/LBM not implemented yet)
   --title <TEXT>                 Manifest title
-  --name <SLUG>                  Output base name / pack id
   --overwrite                    Replace existing output files
 
 ```

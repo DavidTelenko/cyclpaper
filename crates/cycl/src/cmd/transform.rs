@@ -3,11 +3,12 @@
 //! Those files are JavaScript object literals (unquoted keys, single quoted strings) holding a
 //! palette, per-slot cycle definitions and one palette index per pixel.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args as ClapArgs, ValueEnum};
+use cycl_core::manifest::{DEFAULT_IMAGE, DEFAULT_MANIFEST};
 use cycl_core::{Cycle, CycleManifest, CycleMode, IndexedImage};
 use serde::{Deserialize, Serialize};
 
@@ -30,9 +31,6 @@ pub struct Args {
     out: PathBuf,
     #[arg(long, value_enum, default_value = "auto")]
     from: From,
-    /// Output base name [default: input file name without extensions].
-    #[arg(long)]
-    name: Option<String>,
     /// Manifest title.
     #[arg(long)]
     title: Option<String>,
@@ -143,27 +141,19 @@ struct Converted {
     cycles: usize,
 }
 
-fn default_name(input: &Path) -> String {
-    let stem = input.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-    stem.split('.').next().unwrap_or("scene").to_owned()
-}
-
 pub fn run(out: &Output, args: Args) -> Result<ExitCode> {
     let src = std::fs::read_to_string(&args.input).with_context(|| args.input.display().to_string())?;
     match args.from {
         From::Auto | From::Canvascycle => {}
     }
     let (image, cycles) = convert_canvascycle(&src).with_context(|| args.input.display().to_string())?;
-    let name = args.name.unwrap_or_else(|| default_name(&args.input));
-    let image_file = format!("{name}.png");
-    let manifest_path = args.out.join(format!("{name}.cycle.json"));
-    let image_path = args.out.join(&image_file);
+    let manifest_path = args.out.join(DEFAULT_MANIFEST);
+    let image_path = args.out.join(DEFAULT_IMAGE);
     super::check_overwrite(&manifest_path, args.overwrite)?;
     super::check_overwrite(&image_path, args.overwrite)?;
 
     let mut manifest = CycleManifest::new(cycles);
     manifest.title = args.title;
-    manifest.image = image_file;
     std::fs::create_dir_all(&args.out).with_context(|| args.out.display().to_string())?;
     std::fs::write(&image_path, image.encode()?).with_context(|| image_path.display().to_string())?;
     std::fs::write(&manifest_path, manifest.to_json()).with_context(|| manifest_path.display().to_string())?;
@@ -209,8 +199,4 @@ mod tests {
         assert!(e(&SAMPLE.replace("reverse:2", "reverse:4")).contains("unsupported canvascycle cycle type 4"));
     }
 
-    #[test]
-    fn names_strip_all_extensions() {
-        assert_eq!(default_name(Path::new("dir/V08AM.LBM.json")), "V08AM");
-    }
 }

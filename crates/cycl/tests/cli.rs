@@ -27,7 +27,7 @@ fn transform_validate_pack_render() {
     std::fs::write(&src, SCENE).unwrap();
     let scene = dir.path().join("scene");
     ok(&["transform", s(&src), "--out", s(&scene), "--title", "Test"]);
-    assert!(scene.join("T.cycle.json").is_file() && scene.join("T.png").is_file());
+    assert!(scene.join("manifest.json").is_file() && scene.join("scene.png").is_file());
 
     // Refuses to clobber without --overwrite.
     assert!(!cycl(&["transform", s(&src), "--out", s(&scene)]).status.success());
