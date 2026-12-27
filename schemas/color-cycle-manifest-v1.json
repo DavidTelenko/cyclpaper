@@ -1,0 +1,120 @@
+{
+  "$id": "https://example.com/schemas/color-cycle-manifest-v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Color Cycle Manifest v1",
+  "description": "Animation cycle manifest.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "blend_mode": {
+      "$ref": "#/$defs/BlendMode",
+      "default": "standard"
+    },
+    "cycles": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Cycle"
+      }
+    },
+    "fps_hint": {
+      "type": "integer",
+      "format": "uint32",
+      "default": 60,
+      "minimum": 0
+    },
+    "image": {
+      "description": "Indexed PNG path relative to the manifest directory.",
+      "type": "string"
+    },
+    "title": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "version": {
+      "$ref": "#/$defs/Version"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "version"
+  ],
+  "$defs": {
+    "BlendMode": {
+      "description": "Palette interpolation mode.",
+      "oneOf": [
+        {
+          "description": "Hard rotation: colors jump one slot per step.",
+          "type": "string",
+          "const": "standard"
+        },
+        {
+          "description": "BlendShift: colors fade into the next slot between steps.",
+          "type": "string",
+          "const": "blend"
+        }
+      ]
+    },
+    "Cycle": {
+      "description": "One animated palette range `start..=end`.",
+      "type": "object",
+      "properties": {
+        "end": {
+          "description": "Last palette index (inclusive).",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "mode": {
+          "$ref": "#/$defs/CycleMode",
+          "default": "forward"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rate_hz": {
+          "description": "Palette steps per second. `0` disables the cycle.",
+          "type": "number",
+          "format": "double"
+        },
+        "start": {
+          "description": "First palette index (inclusive).",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "start",
+        "end",
+        "rate_hz"
+      ]
+    },
+    "CycleMode": {
+      "description": "Direction of a single cycle range.",
+      "type": "string",
+      "enum": [
+        "forward",
+        "reverse",
+        "pingpong"
+      ]
+    },
+    "Version": {
+      "type": "integer",
+      "const": 1
+    }
+  }
+}

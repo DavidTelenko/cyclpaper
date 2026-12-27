@@ -1,0 +1,134 @@
+{
+  "$id": "https://example.com/schemas/color-cycle-pack-v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Color Cycle Pack v1",
+  "description": "Multi-variant pack manifest.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "default_variant": {
+      "type": "string"
+    },
+    "pack": {
+      "description": "Pack identifier (slug).",
+      "type": "string"
+    },
+    "schedule_hints": {
+      "$ref": "#/$defs/ScheduleHints",
+      "default": {}
+    },
+    "title": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "transitions": {
+      "$ref": "#/$defs/Transitions",
+      "default": {
+        "curve": "smoothstep",
+        "default_duration_ms": 4000,
+        "preserve_cycle_phase": true
+      }
+    },
+    "variants": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/VariantEntry"
+      }
+    },
+    "variants_dir": {
+      "description": "Directory holding variant scenes, relative to the pack root.",
+      "type": "string",
+      "default": "variants"
+    },
+    "version": {
+      "$ref": "#/$defs/Version"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "pack",
+    "default_variant",
+    "variants"
+  ],
+  "$defs": {
+    "ClockTime": {
+      "type": "string",
+      "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$"
+    },
+    "Curve": {
+      "description": "Easing curve used for variant crossfades.",
+      "type": "string",
+      "enum": [
+        "linear",
+        "smoothstep",
+        "ease_in",
+        "ease_out",
+        "ease_in_out"
+      ]
+    },
+    "ScheduleHints": {
+      "type": "object",
+      "properties": {
+        "clock": {
+          "description": "Variant name → local time of day at which it becomes active.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ClockTime"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Transitions": {
+      "type": "object",
+      "properties": {
+        "curve": {
+          "$ref": "#/$defs/Curve",
+          "default": "smoothstep"
+        },
+        "default_duration_ms": {
+          "type": "integer",
+          "format": "uint64",
+          "default": 4000,
+          "minimum": 0
+        },
+        "preserve_cycle_phase": {
+          "description": "Carry cycle accumulators across variant switches.",
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "VariantEntry": {
+      "description": "One variant entry: `variants_dir/<name>/` (or `variants_dir/<name>.cycl`) holds the scene.",
+      "type": "object",
+      "properties": {
+        "manifest": {
+          "description": "Scene manifest path relative to the variant directory.",
+          "type": "string",
+          "default": "manifest.json"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Version": {
+      "type": "integer",
+      "const": 1
+    }
+  }
+}

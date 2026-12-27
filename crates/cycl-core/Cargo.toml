@@ -1,0 +1,28 @@
+[package]
+name = "cycl-core"
+description = "Color-cycling core: manifests, indexed PNG, CLUT cycling, archives, validation and scheduling."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bytemuck = "1.25"
+json_comments.workspace = true
+png.workspace = true
+schemars = "1.2"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+tempfile.workspace = true
+
+[[bench]]
+name = "frame"
+harness = false
+
+[lints]
+workspace = true
