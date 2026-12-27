@@ -47,9 +47,9 @@ Converts legacy sources (IFF/LBM `CRNG`/`CCRT`/`DRNG` or `canvascycle`-derived J
 
 ```text
 cycl transform <INPUT> --out <DIR> [OPTIONS]
-  --from <auto|iff|canvascycle>  Source parser [default: auto]
+  --from <auto|canvascycle>      Source parser [default: auto] (IFF/LBM not implemented yet)
+  --title <TEXT>                 Manifest title
   --name <SLUG>                  Output base name / pack id
-  --preserve-unused-indices      Keep original PLTE slot order
   --overwrite                    Replace existing output files
 
 ```
@@ -60,7 +60,7 @@ Pre-bakes a cycle or pack variant into a standalone baked format for players wit
 
 ```text
 cycl render <PATH> --out <FILE> [OPTIONS]
-  --format <webm|apng>       Output container/codec (inferred from ext if omitted)
+  --format <apng>            Output container (inferred from ext; webm not implemented yet)
   --variant <NAME>           Pack variant to bake [default: default_variant]
   --duration <DURATION>      Loop duration (e.g. 10s, 500ms)
   --fps <INT>                Output framerate [default: 60]
