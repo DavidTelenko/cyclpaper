@@ -186,7 +186,9 @@ fn query_system_qml_dir() -> Option<PathBuf> {
 fn find_rust_library(explicit_dir: Option<&Path>) -> Option<PathBuf> {
     if let Some(dir) = explicit_dir {
         let candidate = dir.join(LIB_FILENAME);
-        return candidate.is_file().then_some(candidate);
+        return candidate
+            .is_file()
+            .then(|| fs::canonicalize(&candidate).unwrap_or(candidate));
     }
     let mut candidates = Vec::new();
     if let Ok(exe) = std::env::current_exe()
@@ -204,7 +206,10 @@ fn find_rust_library(explicit_dir: Option<&Path>) -> Option<PathBuf> {
     candidates.push(PathBuf::from("/usr/lib").join(LIB_FILENAME));
     candidates.push(PathBuf::from("/usr/lib/x86_64-linux-gnu").join(LIB_FILENAME));
 
-    candidates.into_iter().find(|p| p.is_file())
+    candidates
+        .into_iter()
+        .find(|p| p.is_file())
+        .map(|p| fs::canonicalize(&p).unwrap_or(p))
 }
 
 fn write_file(path: &Path, content: &str) -> Result<()> {
