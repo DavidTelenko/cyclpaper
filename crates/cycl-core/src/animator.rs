@@ -257,10 +257,10 @@ impl Animator {
     /// Sets the base palette to the linear blend of `from` and `to` at `t` in `[0, 1]`.
     pub fn set_blended_base(&mut self, from: &[Rgba], to: &[Rgba], t: f32) {
         let t = t.clamp(0.0, 1.0);
-        for i in 0..MAX_COLORS {
+        for (i, slot) in self.base.iter_mut().enumerate() {
             let a = from.get(i).copied().unwrap_or([0, 0, 0, u8::MAX]);
             let b = to.get(i).copied().unwrap_or([0, 0, 0, u8::MAX]);
-            self.base[i] = lerp_rgba(a, b, t);
+            *slot = lerp_rgba(a, b, t);
         }
     }
 

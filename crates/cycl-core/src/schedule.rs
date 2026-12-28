@@ -30,7 +30,7 @@ impl ResolvedPlan {
     pub fn transition_progress(&self, duration_ms: u64) -> Option<f32> {
         let elapsed_ms = u64::from(self.elapsed_secs) * 1000;
         (self.previous != self.variant && elapsed_ms < duration_ms)
-            .then(|| elapsed_ms as f32 / duration_ms as f32)
+            .then_some(elapsed_ms as f32 / duration_ms as f32)
     }
 }
 
