@@ -214,6 +214,79 @@ impl PackPlayer {
         )
     }
 
+    pub fn bundle(&self) -> &Bundle {
+        &self.bundle
+    }
+
+    pub fn fps_hint(&self) -> u32 {
+        match &self.bundle {
+            Bundle::Scene(s) => s.manifest.fps_hint,
+            Bundle::Pack(p) => self
+                .current_variant()
+                .and_then(|v| p.variants.get(v))
+                .map_or(crate::manifest::DEFAULT_FPS_HINT, |s| s.manifest.fps_hint),
+        }
+    }
+
+    pub fn speed(&self) -> f64 {
+        self.speed
+    }
+
+    pub fn set_speed(&mut self, speed: f64) {
+        self.speed = if speed.is_finite() { speed } else { 1.0 };
+        self.primary.animator.set_speed(self.speed);
+        if let Some(sec) = &mut self.secondary {
+            sec.animator.set_speed(self.speed);
+        }
+    }
+
+    pub fn seek_frame(&mut self, frame: u64) {
+        let fps = f64::from(self.fps_hint().max(1));
+        self.primary.animator.seek_frame(frame, fps);
+        if let Some(sec) = &mut self.secondary {
+            sec.animator.seek_frame(frame, fps);
+        }
+    }
+
+    pub fn set_phase(&mut self, phase: f64) {
+        self.primary.animator.set_phase(phase);
+        if let Some(sec) = &mut self.secondary {
+            sec.animator.set_phase(phase);
+        }
+    }
+
+    pub fn step_by(&mut self, steps: i64) {
+        self.primary.animator.step_by(steps);
+        if let Some(sec) = &mut self.secondary {
+            sec.animator.step_by(steps);
+        }
+    }
+
+    pub fn phase(&self) -> f64 {
+        self.primary.animator.phase()
+    }
+
+    pub fn steps(&self) -> Vec<f64> {
+        self.primary.animator.steps()
+    }
+
+    pub fn set_steps(&mut self, steps: &[f64]) {
+        self.primary.animator.set_steps(steps);
+        if let Some(sec) = &mut self.secondary {
+            sec.animator.set_steps(steps);
+        }
+    }
+
+    pub fn is_transitioning(&self) -> bool {
+        matches!(
+            &self.mode,
+            PlaybackMode::Manual {
+                transition: Some(_),
+                ..
+            }
+        )
+    }
+
     pub fn paused(&self) -> bool {
         self.paused
     }
@@ -294,16 +367,29 @@ impl PackPlayer {
         }
     }
 
-    /// Switches to `name` (with a timed crossfade when `variant_blend` is enabled).
-    pub fn switch_variant(&mut self, name: &str) {
+    /// Switches to `name` with an optional transition duration override (`None` uses pack default).
+    pub fn switch_variant_with_duration(
+        &mut self,
+        name: &str,
+        duration_ms: Option<u64>,
+    ) -> Result<()> {
         let Bundle::Pack(pack) = &self.bundle else {
-            return;
+            return Err(crate::Error::invalid(
+                "scene",
+                format!("`{name}`: variants are only available for packs"),
+            ));
         };
         if !pack.variants.contains_key(name) {
-            return;
+            return Err(crate::Error::invalid(
+                &pack.location,
+                format!(
+                    "unknown variant `{name}` (available: {})",
+                    pack.variants.keys().cloned().collect::<Vec<_>>().join(", ")
+                ),
+            ));
         }
         let from = self.current_variant().map(str::to_owned);
-        let duration_ms = pack.manifest.transitions.default_duration_ms;
+        let duration_ms = duration_ms.unwrap_or(pack.manifest.transitions.default_duration_ms);
         let curve = pack.manifest.transitions.curve;
         let transition = if self.variant_blend
             && duration_ms > 0
@@ -324,6 +410,12 @@ impl PackPlayer {
             current: name.to_owned(),
             transition,
         };
+        Ok(())
+    }
+
+    /// Switches to `name` (with a timed crossfade when `variant_blend` is enabled).
+    pub fn switch_variant(&mut self, name: &str) {
+        let _ = self.switch_variant_with_duration(name, None);
     }
 
     /// Steps to the next (`+1`) or previous (`-1`) variant in sorted order.
@@ -685,5 +777,57 @@ mod tests {
         let end = player.render();
         assert_eq!(end[0], PixelFormat::Argb32.pack([0, 200, 0, 255]));
         assert_eq!(end[1], PixelFormat::Argb32.pack([0, 0, 0, 255]));
+    }
+
+    #[test]
+    fn speed_seek_phase_step_and_duration_override() {
+        let mut variants = BTreeMap::new();
+        variants.insert(
+            "a".into(),
+            make_scene(
+                vec![[0, 0, 0, 255], [200, 0, 0, 255]],
+                vec![0, 1],
+                vec![Cycle {
+                    name: None,
+                    start: 0,
+                    end: 1,
+                    rate_hz: 2.0,
+                    mode: CycleMode::Forward,
+                }],
+            ),
+        );
+        variants.insert(
+            "b".into(),
+            make_scene(vec![[0, 0, 0, 255], [0, 200, 0, 255]], vec![0, 1], vec![]),
+        );
+        let mut player = PackPlayer::new(
+            make_pack(variants, BTreeMap::new()),
+            Some("a"),
+            None,
+            1.0,
+            BlendMode::Standard,
+            true,
+            PixelFormat::Argb32,
+        )
+        .unwrap();
+
+        player.set_speed(2.5);
+        assert_eq!(player.speed(), 2.5);
+        player.set_phase(0.5);
+        assert!((player.phase() - 0.5).abs() < 1e-9);
+        let saved = player.steps();
+        player.step_by(3);
+        assert_ne!(player.steps(), saved);
+        player.set_steps(&saved);
+        assert_eq!(player.steps(), saved);
+        player.seek_frame(30);
+        assert!(player.steps()[0] > 0.0);
+
+        assert!(player.switch_variant_with_duration("missing", None).is_err());
+        player.switch_variant_with_duration("b", Some(200)).unwrap();
+        assert!(player.is_transitioning());
+        player.advance(0.25);
+        assert!(!player.is_transitioning());
+        assert_eq!(player.current_variant(), Some("b"));
     }
 }

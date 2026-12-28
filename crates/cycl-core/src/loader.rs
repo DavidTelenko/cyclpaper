@@ -18,7 +18,7 @@ use crate::{Error, Result};
 pub const ARCHIVE_EXT: &str = "cycl";
 pub const SCENE_SUFFIX: &str = ".cycle.json";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum EntryKind {
     Pack,

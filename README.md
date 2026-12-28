@@ -7,9 +7,13 @@ In the window, hover to reveal the settings cogwheel (time-of-day slider, varian
 ## Layout
 
 - `crates/cycl-core` — state machine, indexed PNG decoder, palette rotation/blending.
+- `crates/cycl-ipc` — shared IPC wire protocol, Unix socket transport, and daemon playback engine.
 - `crates/cycl` — CLI to play, transform, render, pack and validate scenes.
+- `crates/cyclpaper` — wallpaper daemon controller CLI (IPC client only).
+- `crates/cyclpaper-wayland` — Linux Wayland (`wlr-layer-shell`) wallpaper daemon host.
 - `schemas/` — JSON Schemas for manifests and packs.
 - `examples/canvascycle` — scenes converted from Canvas Cycle (`fetch-canvascycle.sh` downloads the sources).
+- `examples/systemd/cyclpaper.service` — example `systemd --user` unit.
 
 ## Build
 

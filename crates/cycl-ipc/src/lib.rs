@@ -1,0 +1,21 @@
+//! `cycl-ipc`: shared wire/RPC protocol, Unix socket transport, and reusable daemon engine.
+//!
+//! Keeps Wayland/OS specifics strictly out of the protocol and CLI layers: platform hosts
+//! (such as `cyclpaper-wayland`) implement or wrap [`WallpaperHost`] / [`DaemonEngine`] and
+//! serve requests accepted by [`IpcListener`].
+
+pub mod daemon;
+pub mod protocol;
+pub mod transport;
+
+pub use daemon::{
+    DaemonConfig, DaemonEngine, WallpaperHost, local_clock_now, parse_clock_or_iso8601,
+};
+pub use protocol::{
+    ApplyRequest, ClockTickRequest, NextSchedule, OverrideState, PROTOCOL_VERSION, ReloadRequest,
+    Request, RequestEnvelope, Response, ResponseEnvelope, SetRequest, StatusSnapshot,
+};
+pub use transport::{
+    DEFAULT_TIMEOUT, IpcError, IpcListener, default_config_path, default_socket_path, send,
+    send_with_timeout,
+};

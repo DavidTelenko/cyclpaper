@@ -10,7 +10,9 @@ rust-version = "1.90"
 
 [workspace.dependencies]
 cycl-core = { path = "crates/cycl-core" }
+cycl-ipc = { path = "crates/cycl-ipc" }
 anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 clap = { version = "4.6", features = ["derive"] }
 criterion = { version = "0.8", default-features = false }
 humantime = "2.4"
