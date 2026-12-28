@@ -172,7 +172,7 @@ cycl transform world_scene.js \
   --overwrite
 ```
 
-You can also fetch the Canvas Cycle example sources using `examples/fetch-canvascycle.sh`.
+You can also fetch the Canvas Cycle example sources using `examples/fetch-canvascycle.py`.
 
 ---
 

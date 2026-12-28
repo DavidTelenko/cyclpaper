@@ -32,7 +32,7 @@ Optionally install them onto your `$PATH` (for example, `/usr/local/bin` or `~/.
 Fetch and convert the Canvas Cycle / Worlds demo scenes locally (the artwork itself is not checked into the repository):
 
 ```sh
-./examples/fetch-canvascycle.sh
+./examples/fetch-canvascycle.py
 cycl play examples/canvascycle/jungle_waterfall_clear
 ```
 

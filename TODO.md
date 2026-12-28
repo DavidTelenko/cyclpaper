@@ -19,7 +19,7 @@ This file tracks remaining work for **cyclpaper**. For current usage, format spe
 - [x] `cyclpaper`: IPC controller CLI (`daemon`, `apply`, `set`, `clock`, `status`, `reload`, `stop`), `$XDG_CONFIG_HOME/cyclpaper/config.json`, and dynamic `cyclpaper-<name>` plugin discovery.
 - [x] `cyclpaper-wayland`: Linux `wlr-layer-shell` + `wl_shm` wallpaper daemon host and example `systemd --user` unit.
 - [x] `cyclpaper-kde`: native KDE Plasma 6 wallpaper plugin (`libcyclpaper_kde.so`, Qt6/QML `org.cyclpaper.kde`, `org.cyclpaper.wallpaper` Plasma package) and `cyclpaper kde install|uninstall|status` plugin CLI.
-- [x] Canvas Cycle & Worlds fetch/convert script (`examples/fetch-canvascycle.sh`).
+- [x] Canvas Cycle & Worlds fetch/convert script (`examples/fetch-canvascycle.py`).
 
 ---
 
