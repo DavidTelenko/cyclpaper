@@ -22,7 +22,10 @@ cargo build --release
 
 ### Preview an Example Scene
 
+Fetch and convert the Canvas Cycle demo scenes locally first (the artwork is not bundled in this repository):
+
 ```sh
+./examples/fetch-canvascycle.sh
 cargo run --release -p cycl -- play examples/canvascycle/jungle_waterfall_clear
 ```
 
@@ -66,7 +69,7 @@ See [Getting Started](docs/user/getting-started.md) for full setup instructions,
 | `crates/cyclpaper-wayland` | Linux Wayland (`wlr-layer-shell` + `wl_shm`) wallpaper daemon host |
 | `crates/cyclpaper-kde` | Native KDE Plasma 6 wallpaper plugin (`libcyclpaper_kde.so`, Qt6/QML package, and `cyclpaper-kde` plugin CLI) |
 | `schemas/` | JSON Schemas (`draft/2020-12`) for `manifest.json` and `pack.json` |
-| `examples/canvascycle/` | Example scenes and multi-variant packs converted from Canvas Cycle (`examples/fetch-canvascycle.sh` fetches sources) |
+| `examples/fetch-canvascycle.sh` | Script to download and convert Canvas Cycle & Worlds demo scenes into `examples/canvascycle/` (gitignored) |
 | `examples/systemd/` | Example `systemd --user` unit (`cyclpaper.service`) |
 
 ## Documentation

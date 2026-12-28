@@ -29,9 +29,10 @@ Optionally install them onto your `$PATH` (for example, `/usr/local/bin` or `~/.
 
 ## 2. Previewing Scenes Locally (`cycl play`)
 
-Try one of the bundled Canvas Cycle example packs:
+Fetch and convert the Canvas Cycle / Worlds demo scenes locally (the artwork itself is not checked into the repository):
 
 ```sh
+./examples/fetch-canvascycle.sh
 cycl play examples/canvascycle/jungle_waterfall_clear
 ```
 

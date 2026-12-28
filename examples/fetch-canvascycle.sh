@@ -9,6 +9,7 @@
 #   converted as mono-layer scenes (or packs when multiple variants remain).
 # - Already-downloaded source files under examples/canvascycle/source (git-ignored) are reused.
 set -euo pipefail
+mkdir -p "$(dirname "$0")/canvascycle"
 cd "$(dirname "$0")/canvascycle"
 
 worlds_base=https://www.effectgames.com/demos/worlds
