@@ -1,30 +1,88 @@
 # cyclpaper
 
-Color-cycling (palette-animation) wallpapers: indexed-PNG scenes whose palettes rotate over time, in the style of Canvas Cycle.
+Color-cycling (palette-animation) wallpapers and authoring toolkit in Rust — indexed-PNG scenes whose palettes rotate and blend smoothly over time, in the style of [Mark Ferrari's Canvas Cycle](http://www.effectgames.com/demos/canvascycle/).
 
-In the window, hover to reveal the settings cogwheel (time-of-day slider, variant switcher, play/pause, cycle & variant blend toggles), or use Space to pause, B to toggle cycle blend, V to toggle variant blend, Left/Right to switch variants, and Esc or Q to quit.
+## Highlights
 
-## Layout
+- **Compact, open format** — lossless indexed `PNG` (`PLTE` + optional `tRNS`) paired with human-readable JSON/JSONC manifests (`manifest.json`, `pack.json`) or single-file `.cycl` ZIP archives.
+- **Smooth color cycling & time-of-day packs** — supports both classic stepped rotation (`standard`) and smooth interpolation (`blend`), plus multi-variant packs with clock-based scheduling and eased crossfades (`dawn` / `day` / `dusk` / `night`).
+- **Fast CPU palette expansion** — incremental animated-run rendering in `cycl-core` targeting sub-millisecond 1080p frame times.
+- **Native desktop integration** — Linux Wayland (`wlr-layer-shell`) wallpaper daemon and a native KDE Plasma 6 wallpaper plugin (works on both KDE Wayland and X11), both controlled through the same `cyclpaper` IPC CLI.
+- **Complete authoring CLI** — preview interactively (`cycl play`), convert Canvas Cycle / Worlds exports (`cycl transform`), bake APNGs (`cycl render`), package `.cycl` archives (`cycl pack`), and strictly validate everything in memory (`cycl validate`).
 
-- `crates/cycl-core` — state machine, indexed PNG decoder, palette rotation/blending.
-- `crates/cycl-ipc` — shared IPC wire protocol, Unix socket transport, and daemon playback engine.
-- `crates/cycl` — CLI to play, transform, render, pack and validate scenes.
-- `crates/cyclpaper` — wallpaper daemon controller CLI (IPC client + dynamic `cyclpaper-<name>` plugin loader).
-- `crates/cyclpaper-wayland` — Linux Wayland (`wlr-layer-shell`) wallpaper daemon host.
-- `crates/cyclpaper-kde` — KDE Plasma 6 native wallpaper plugin (`libcyclpaper_kde.so`, Qt6/QML Plasma package, and `cyclpaper-kde` plugin CLI providing `cyclpaper kde install|uninstall|status`).
-- `schemas/` — JSON Schemas for manifests and packs.
-- `examples/canvascycle` — scenes converted from Canvas Cycle (`fetch-canvascycle.sh` downloads the sources).
-- `examples/systemd/cyclpaper.service` — example `systemd --user` unit.
+## Quick Start
 
-## Build
+### Build
+
+Requires Rust **1.90+** (Edition 2024):
 
 ```sh
 cargo build --release
-cargo run -p cycl -- --help
 ```
 
-See [CLI.md](CLI.md) for the full command reference (including planned daemon crates) and [TODO.md](TODO.md) for status.
+### Preview an Example Scene
+
+```sh
+cargo run --release -p cycl -- play examples/canvascycle/jungle_waterfall_clear
+```
+
+Hover over the preview window to reveal the settings cogwheel (time-of-day slider, variant switcher, play/pause, cycle & variant blend toggles), or use keyboard shortcuts: `Space` pause, `B` cycle blend, `V` variant blend, `Left`/`Right` switch variants, `Esc`/`Q` quit.
+
+### Run as a Wallpaper
+
+**Wayland (`wlr-layer-shell` compositors — Sway, Hyprland, River, Niri, etc.):**
+
+```sh
+# Start the daemon in the background
+./target/release/cyclpaper daemon --pack examples/canvascycle/jungle_waterfall_clear
+
+# Control it at runtime
+./target/release/cyclpaper status
+./target/release/cyclpaper apply --variant dusk --transition 4s
+./target/release/cyclpaper clock --watch 60000
+```
+
+**KDE Plasma 6 (Wayland & X11):**
+
+```sh
+# Install the native Plasma 6 wallpaper plugin (requires cmake, g++, qt6-base & qt6-declarative dev headers)
+./target/release/cyclpaper kde install
+
+# Restart plasmashell, select "Cycle Paper" in Desktop & Wallpaper settings, then control via IPC:
+./target/release/cyclpaper status
+./target/release/cyclpaper apply --variant night
+```
+
+See [Getting Started](docs/user/getting-started.md) for full setup instructions, `systemd --user` integration, and troubleshooting.
+
+## Workspace Layout
+
+| Path | Description |
+| --- | --- |
+| `crates/cycl-core` | Platform-free engine: indexed PNG codec, palette rotation/blending, variant crossfading, clock scheduling, `.cycl` archives, validator |
+| `crates/cycl-ipc` | Shared versioned JSON-over-Unix-socket wire protocol, `DaemonEngine`, `WallpaperHost` trait, and plugin metadata contract |
+| `crates/cycl` | Offline authoring CLI: `play`, `transform`, `render`, `pack`, `validate` |
+| `crates/cyclpaper` | Wallpaper daemon controller CLI (IPC client + dynamic `cyclpaper-<name>` plugin loader) |
+| `crates/cyclpaper-wayland` | Linux Wayland (`wlr-layer-shell` + `wl_shm`) wallpaper daemon host |
+| `crates/cyclpaper-kde` | Native KDE Plasma 6 wallpaper plugin (`libcyclpaper_kde.so`, Qt6/QML package, and `cyclpaper-kde` plugin CLI) |
+| `schemas/` | JSON Schemas (`draft/2020-12`) for `manifest.json` and `pack.json` |
+| `examples/canvascycle/` | Example scenes and multi-variant packs converted from Canvas Cycle (`examples/fetch-canvascycle.sh` fetches sources) |
+| `examples/systemd/` | Example `systemd --user` unit (`cyclpaper.service`) |
+
+## Documentation
+
+### User Guides
+
+- [Getting Started](docs/user/getting-started.md) — building, previewing, Wayland & KDE Plasma 6 wallpaper setup, `systemd --user`, and `config.json`
+- [Authoring Scenes & Packs](docs/user/authoring-scenes.md) — format reference (`manifest.json`, `pack.json`, `.cycl`), converting legacy scenes, validation, and APNG rendering
+- [CLI Reference](CLI.md) — every command, flag, configuration key, and environment variable
+
+### Developer Guides
+
+- [Architecture & Internals](docs/dev/architecture.md) — crate boundaries, rendering pipeline, security/validation invariants, testing, and benchmarks
+- [Extending cyclpaper](docs/dev/extending.md) — IPC wire protocol, implementing a new wallpaper host, and writing dynamic `cyclpaper-<name>` CLI plugins
+- [Roadmap & TODO](TODO.md) — completed milestones and planned features
 
 ## License
 
-MIT OR Apache-2.0
+Dual-licensed under [MIT](https://opensource.org/licenses/MIT) OR [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0).

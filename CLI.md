@@ -1,237 +1,266 @@
 # Cycle Paper CLI Reference
 
-Workspace layout for **cycle paper**:
+Complete command reference for the **cyclpaper** binaries:
 
-- `cycl-core` — pure state machine, indexed PNG decoder (`PLTE`/`tRNS`), CLUT rotation/interpolation (`standard` & `blend`), and `ResolvedPlan` math.
-- `cycl-ipc` — shared wire/RPC protocol crate (`Apply`, `Set`, `ClockTick`, `Status`, `Reload`, `Stop`).
-- `cycl` — authoring, conversion, validation, packaging, baking, and preview CLI.
-- `cyclpaper` — wallpaper daemon controller CLI (IPC client only; no Wayland crates).
-- `cyclpaper-wayland` — Linux Wayland (`layer-shell` + GPU LUT) wallpaper host implementing the daemon contract over `cycl-ipc` + `cycl-core`.
-- `cyclpaper-kde` — KDE Plasma 6 native wallpaper plugin host (`libcyclpaper_kde.so` + Qt6/QML `Plasma/Wallpaper` package) implementing the same `cycl-ipc` daemon contract directly inside `plasmashell` (Wayland and X11).
+- `cycl` — offline authoring, conversion, validation, packaging, rendering, and preview CLI.
+- `cyclpaper` — wallpaper daemon controller CLI (IPC client + dynamic `cyclpaper-<name>` plugin loader).
+- `cyclpaper-wayland` — Linux Wayland (`wlr-layer-shell` + `wl_shm`) wallpaper daemon host.
+- `cyclpaper-kde` — KDE Plasma 6 native wallpaper plugin CLI (exposed as `cyclpaper kde` inside KDE sessions).
 
-> **Alpha note:** Keep `version: 1` in manifests and JSON Schemas during alpha iteration; rely on `cycl validate` structural checks, archive entry/path checks, and magic headers to catch breaking changes loudly.
+See [docs/user/getting-started.md](docs/user/getting-started.md) for walkthroughs and [docs/user/authoring-scenes.md](docs/user/authoring-scenes.md) for scene and pack formats.
 
 ---
 
-## Global Flags (`cycl` & `cyclpaper`)
+## Global Flags
 
-| Flag              | Applies To   | Behavior                                                    |
-| ----------------- | ------------ | ----------------------------------------------------------- |
-| `--json`          | All commands | Emit machine-readable JSON on `stdout`                      |
-| `--quiet`         | All commands | Suppress non-error logs                                     |
-| `--verbose`       | All commands | Debug logging (IPC frames, file watch, LUT/shader ticks)    |
-| `--config <PATH>` | All commands | Override config path (defaults to XDG config / `%APPDATA%`) |
+| Flag              | `cycl` | `cyclpaper` | Behavior                                                                 |
+| ----------------- | :----: | :---------: | ------------------------------------------------------------------------ |
+| `--json`          |  yes   |     yes     | Emit machine-readable JSON on `stdout`                                   |
+| `--quiet`         |  yes   |     yes     | Suppress non-error output (conflicts with `--verbose`)                   |
+| `--verbose`       |  yes   |     yes     | Print debug diagnostics on `stderr`                                      |
+| `--config <PATH>` |   no   |     yes     | Override config file path (default: `$XDG_CONFIG_HOME/cyclpaper/config.json`) |
+| `--socket <PATH>` |   no   |     yes     | Override IPC Unix socket path (default: `$XDG_RUNTIME_DIR/cyclpaper.sock`) |
 
 ---
 
-## 1. `cycl` (Authoring, Validation & Pipeline CLI)
+## 1. `cycl` — Authoring, Validation & Preview
 
-Offline/local toolkit wrapping `cycl-core`. Does not require a running `cyclpaper` daemon.
+Offline/local toolkit wrapping `cycl-core`. Does not require a running wallpaper daemon.
 
 ### `cycl play`
 
-Opens a native window and renders a standalone `.cycle.json` manifest or a `pack.json` / `.cycl` archive.
+Opens a native preview window and renders a standalone manifest (`manifest.json` / `*.cycle.json`), pack directory (`pack.json`), or `.cycl` archive.
 
 ```text
 cycl play <PATH> [OPTIONS]
   --variant <NAME>           Initial variant when playing a pack/archive
   --speed <FLOAT>            Global rate multiplier [default: 1.0]
-  --blend <standard|blend>   Override manifest blend mode
-  --fps-cap <INT>            Max presentation FPS [default: 60]
+  --blend <standard|blend>   Override cycle blend mode [default: blend]
+  --no-variant-blend         Disable smooth variant blending (enabled by default)
+  --fps-cap <INT>            Maximum presentation FPS [default: 60]
   --fullscreen               Start borderless/fullscreen
-
 ```
+
+**Interactive controls:** hover the window to reveal the settings cogwheel (time-of-day slider, variant switcher, play/pause, cycle & variant blend toggles). Keyboard shortcuts: `Space` pause/resume, `B` toggle cycle blend, `V` toggle variant blend, `Left`/`Right` switch variants, `Esc` or `Q` quit.
 
 ### `cycl transform`
 
-Converts legacy sources (IFF/LBM `CRNG`/`CCRT`/`DRNG` or `canvascycle`-derived JSON fixtures) into indexed `scene.png` + `manifest.json` (written into `--out`) (or a pack tree).
+Converts legacy scene exports (`canvascycle` `*.LBM.json` or `effectgames/worlds` prebuilt caches) into indexed `scene.png` + `manifest.json` (or a multi-variant pack tree).
 
 ```text
 cycl transform <INPUT> --out <DIR> [OPTIONS]
-  --from <auto|canvascycle>      Source parser [default: auto] (IFF/LBM not implemented yet)
-  --title <TEXT>                 Manifest title
-  --overwrite                    Replace existing output files
-
+  --from <auto|canvascycle|worlds>  Source parser [default: auto]
+  --title <TEXT>                    Manifest or pack title
+  --pack <SLUG>                     Pack identifier slug (worlds packs; defaults to output dir name)
+  --remap <INDEX=R,G,B>             Remap a palette index across worlds timeline stops (repeatable)
+  --overwrite                       Replace existing output files
 ```
 
 ### `cycl render`
 
-Pre-bakes a cycle or pack variant into a standalone baked format for players without `cycl-core`.
+Pre-bakes a scene or pack variant into an animated PNG (APNG) for players without `cycl-core`.
 
 ```text
 cycl render <PATH> --out <FILE> [OPTIONS]
-  --format <apng>            Output container (inferred from ext; webm not implemented yet)
-  --variant <NAME>           Pack variant to bake [default: default_variant]
-  --duration <DURATION>      Loop duration (e.g. 10s, 500ms)
+  --format <apng>            Output container (inferred from extension; webm not yet implemented)
+  --variant <NAME>           Pack variant to bake [default: pack's default_variant]
+  --duration <DURATION>      Animation length, e.g. 10s, 500ms [default: 10s]
   --fps <INT>                Output framerate [default: 60]
   --speed <FLOAT>            Cycle speed multiplier [default: 1.0]
-  --blend <standard|blend>   Step vs smooth interpolation
-  --loop-count <INT>         0 for infinite (where supported) [default: 0]
-
+  --blend <standard|blend>   Override cycle blend mode
+  --loop-count <INT>         Number of plays; 0 loops forever [default: 0]
+  --overwrite                Replace existing output file
 ```
 
 ### `cycl pack`
 
-Packages a manifest directory (`pack.json` or `*.cycle.json` + PNGs) into a single `.cycl` (ZIP) archive.
+Packages a scene or pack directory (`pack.json` or `manifest.json` + PNGs) into a single `.cycl` (ZIP) archive. If a pack directory contains nested `.cycl` files for variants, they are flattened into the output archive.
 
 ```text
 cycl pack <DIR> --out <FILE.cycl> [OPTIONS]
   --compression <store|deflate>  Archive compression mode [default: deflate]
   --include-schema               Bundle schema metadata if present
-  --overwrite                    Overwrite existing archive
-
+  --overwrite                    Replace existing output archive
 ```
 
 ### `cycl validate`
 
-Validates directory packs, standalone manifests, and **in-memory `.cycl` archives** without extracting untrusted paths to disk.
+Validates scene manifests, pack directories, and **in-memory `.cycl` archives** without extracting untrusted entries to disk.
 
 ```text
 cycl validate <PATH> [OPTIONS]
-  --strict                   Fail on overlapping ranges, unused spans, or warnings
-  --check-images             Decode PNG headers/PLTE and verify variant image parity
-
+  --strict                   Fail on warnings as well as errors
+  --check-images             Fully decode PNGs and verify pixel indices, unused spans, and variant parity
 ```
 
 Checks enforced:
 
-- Rejects path traversal (`..`, drive prefixes, leading `/`) inside `.cycl` entries.
-- Verifies `variants.<name>.image` matches the referenced manifest's `image` path.
-- Confirms `default_variant` and `schedule_hints.clock` targets exist in `variants`.
-- Ensures every cycle satisfies `start <= end < palette.len()`.
+- Rejects path traversal (`..`, drive prefixes, leading `/`) and symlink escapes.
+- Verifies schema version (`1`), required fields, and rejects unknown fields.
+- Confirms `default_variant` and all `schedule_hints.clock` targets exist in `variants`.
+- Ensures `fps_hint > 0`, `start <= end < palette.len()`, and `rate_hz` is finite and `>= 0`.
+- Warns on inactive (`rate_hz == 0`) cycles, duplicate cycle names, overlapping active ranges, and (with `--check-images`) unused palette spans or dimension mismatches across variants.
 
 ---
 
-## 2. `cyclpaper` (Wallpaper Daemon Controller CLI)
+## 2. `cyclpaper` — Wallpaper Daemon Controller
 
-Thin IPC client talking to the active wallpaper host (`cyclpaper-wayland` or the KDE Plasma `cyclpaper-kde` plugin) over `AF_UNIX` (e.g., `$XDG_RUNTIME_DIR/cyclpaper.sock`, newline-delimited JSON using `cycl-ipc` messages).
+Thin IPC client communicating with the active wallpaper host (`cyclpaper-wayland` or the KDE Plasma `cyclpaper-kde` plugin) over a Unix domain socket using newline-delimited versioned JSON (`cycl-ipc`).
 
 ### `cyclpaper daemon`
 
-Starts the standalone Wayland wallpaper daemon (`cyclpaper-wayland`). Ship an example user unit at `examples/systemd/cyclpaper.service`. On KDE Plasma 6, you do not need to run `cyclpaper daemon`—`plasmashell` hosts `cyclpaper-kde` directly and listens on the same IPC socket, so `apply`, `set`, `clock`, `status`, `reload`, and `stop` work identically.
+Spawns the Wayland wallpaper host (`cyclpaper-wayland`, or the binary in `CYCLPAPER_HOST`). On KDE Plasma 6, you do **not** run `cyclpaper daemon` — `plasmashell` hosts `cyclpaper-kde` directly and listens on the same IPC socket.
 
 ```text
 cyclpaper daemon [OPTIONS]
-  --pack <PATH>              Initial pack directory or .cycl archive
-  --scene <PATH>             Initial standalone .cycle.json
+  --pack <PATH>              Initial pack directory or .cycl archive (conflicts with --scene)
+  --scene <PATH>             Initial standalone scene manifest (conflicts with --pack)
   --variant <NAME>           Initial variant override
-  --socket <PATH>            IPC socket path [default: $XDG_RUNTIME_DIR/cyclpaper.sock]
-  --fps-cap <INT>            Max LUT presentation FPS [default: 60]
+  --fps-cap <INT>            Maximum presentation FPS [default: config or 60]
   --pause-on-fullscreen      Suspend cycling ticks when occluded
-  --foreground               Keep attached to terminal (default for systemd)
-
+  --foreground               Keep attached to terminal (recommended for systemd)
 ```
 
 ### `cyclpaper apply`
 
-Sends `Apply` over IPC to switch the active pack/scene or variant (daytime, weather, mood).
+Switches the active pack/scene or variant with an optional crossfade and override policy.
 
 ```text
-cyclpaper apply [OPTIONS] [PACK_OR_SCENE]
+cyclpaper apply [PATH] [OPTIONS]
   --variant <NAME>           Target variant inside active or given pack
-  --transition <DURATION>    Crossfade length (e.g. 4s, 500ms) [default: pack default]
-  --sticky                   Hold manual override until `apply` or `reload`/reset
-  --for <DURATION>           Temporary override TTL before returning to schedule
-
+  --transition <DURATION>    Crossfade length, e.g. 4s, 500ms [default: pack default]
+  --sticky                   Hold manual override until another apply or reload (conflicts with --for)
+  --for <DURATION>           Temporary override TTL before returning to schedule, e.g. 30m, 2h
 ```
 
 ### `cyclpaper set`
 
-Sends `Set` over IPC to pin playback to an explicit position/frame and engages a manual override so background scheduling does not immediately overwrite it.
+Pins playback position or parameters explicitly and engages a `manual_set` override so clock ticks do not immediately overwrite it. At least one option is required.
 
 ```text
 cyclpaper set [OPTIONS]
-  --frame <INT>              Target frame index
+  --frame <INT>              Absolute frame index at the active scene's fps_hint
   --phase <FLOAT>            Normalized cycle phase in [0.0, 1.0)
-  --step <INT>               Relative cycle-step offset
-  --speed <FLOAT>            Optional speed multiplier update
-  --blend <standard|blend>   Optional blend mode update
-  --pause                    Freeze accumulators after applying
-
+  --step <INT>               Relative cycle-step offset (may be negative)
+  --speed <FLOAT>            Speed multiplier update
+  --blend <standard|blend>   Cycle blend mode update
+  --pause                    Freeze accumulators after applying (conflicts with --resume)
+  --resume                   Unfreeze accumulators after applying (conflicts with --pause)
 ```
+
+When multiple positioning flags are provided together, they are applied in order: `--frame`, then `--phase`, then `--step`.
 
 ### `cyclpaper clock`
 
-Sends `ClockTick` (or resolves locally against `schedule_hints.clock` and dispatches `Apply`) to align the wallpaper with the current system clock.
+Aligns the active wallpaper with local wall-clock time using `schedule_hints.clock`.
 
 ```text
 cyclpaper clock [OPTIONS]
   --pack <PATH>              Pack to evaluate (defaults to daemon's active pack)
-  --at <ISO8601>             Evaluate against explicit timestamp (testing/dry-run)
-  --watch <MS>               Poll/tick interval in milliseconds (e.g. 60000; avoid tight sub-second loops)
+  --at <TIME>                Evaluate against explicit time (`HH:MM[:SS]` or ISO-8601)
+  --watch <MS>               Poll interval in milliseconds (minimum: 1000; e.g. 60000)
   --transition <DURATION>    Crossfade duration on variant change
-  --dry-run                  Print resolved variant & plan without sending Apply
-
+  --dry-run                  Print resolved variant and next boundary without sending IPC
 ```
+
+In `--watch` mode, each tick re-evaluates current local wall time so suspend/resume cycles and timezone changes snap immediately to the right variant.
 
 ### `cyclpaper status`
 
-Sends `Status` over IPC and prints active pack/variant, override state, speed, blend mode, socket path, and next scheduled boundary.
+Queries the running host and prints PID, socket path, active pack/scene, variant, override state, playback parameters, and next scheduled boundary.
 
 ```text
-cyclpaper status [OPTIONS]
-  --socket <PATH>            Override IPC socket path
-
+cyclpaper status [--socket <PATH>] [--json]
 ```
 
 ### `cyclpaper reload`
 
-Sends `Reload` over IPC to re-read manifests/PNGs from disk and re-verify palette/range bounds.
+Re-reads manifests and PNGs from disk and re-verifies palette/range bounds.
 
 ```text
 cyclpaper reload [OPTIONS]
   --hot                      Preserve active cycle phase counters across reload
-
 ```
 
 ### `cyclpaper stop`
 
-Sends `Stop` over IPC for graceful daemon shutdown (with optional timeout fallback).
+Requests graceful shutdown of the running daemon and waits for the socket to close.
 
 ```text
 cyclpaper stop [OPTIONS]
-  --timeout <DURATION>       Wait before reporting failure [default: 5s]
-
+  --timeout <DURATION>       Wait duration before reporting failure [default: 5s]
 ```
 
-### Dynamic Subcommand Plugins (`cyclpaper <plugin>`)
+---
 
-`cyclpaper` dynamically discovers external `cyclpaper-<name>` plugin binaries (searching `CYCLPAPER_PLUGIN_PATH`, the `cyclpaper` executable directory, and `$PATH`) by probing `--cyclpaper-plugin-meta` (`cycl_ipc::PluginMeta`). Plugins whose `active` field is `true` for the current environment are automatically registered in `cyclpaper --help` and dispatched with global flags forwarded via `CYCLPAPER_*` environment variables.
+## 3. Dynamic Subcommand Plugins (`cyclpaper <plugin>`)
 
-#### `cyclpaper kde` (provided by `cyclpaper-kde`, active only in KDE Plasma sessions)
+`cyclpaper` discovers external `cyclpaper-<name>` executables across `CYCLPAPER_PLUGIN_PATH`, the `cyclpaper` executable's directory, and `$PATH` by probing `<binary> --cyclpaper-plugin-meta`. Plugins reporting `"active": true` are registered automatically in `cyclpaper --help`, and global flags are forwarded via `CYCLPAPER_JSON`, `CYCLPAPER_QUIET`, `CYCLPAPER_VERBOSE`, and `CYCLPAPER_SOCKET`. Set `CYCLPAPER_SHOW_ALL_PLUGINS=1` to expose inactive plugins (e.g. for testing or inspection).
+
+### `cyclpaper kde` (`cyclpaper-kde`)
+
+Active automatically inside KDE Plasma sessions (`XDG_CURRENT_DESKTOP` contains `KDE` or `KDE_FULL_SESSION` is set).
 
 ```text
 cyclpaper kde install [OPTIONS]
   --user                     Install QML plugin to ~/.local/lib/qt6/qml (no sudo)
   --qml-dir <DIR>            Override Qt6 QML plugin install directory
-  --lib-dir <DIR>            Override directory containing libcyclpaper_kde.so
+  --lib-dir <DIR>            Directory containing libcyclpaper_kde.so
   --source-dir <DIR>         Use a local crates/cyclpaper-kde checkout instead of embedded sources
+  --package-dir <DIR>        Install only the Plasma wallpaper package into DIR (skips CMake/Qt6 build)
   --no-sudo                  Never invoke sudo
 
-cyclpaper kde uninstall [--user] [--qml-dir <DIR>] [--no-sudo]
-cyclpaper kde status    [--qml-dir <DIR>] [--json]
+cyclpaper kde uninstall [OPTIONS]
+  --user                     Uninstall from ~/.local/lib/qt6/qml
+  --qml-dir <DIR>            Override Qt6 QML plugin directory
+  --package-dir <DIR>        Override Plasma wallpaper package directory
+  --no-sudo                  Never invoke sudo
 
+cyclpaper kde status [OPTIONS]
+  --qml-dir <DIR>            Override Qt6 QML plugin directory to check
+  --package-dir <DIR>        Override Plasma wallpaper package directory to check
 ```
 
 ---
 
-## Example `systemd --user` Flow (`examples/systemd/cyclpaper.service`)
+## 4. Direct Host Invocation (`cyclpaper-wayland`)
 
-```ini
-[Unit]
-Description=Cycle Paper Wayland Wallpaper Daemon
-PartOf=graphical-session.target
-After=graphical-session.target
+Normally launched via `cyclpaper daemon`, but `cyclpaper-wayland` can also be invoked directly:
 
-[Service]
-Type=simple
-ExecStart=/usr/local/bin/cyclpaper daemon --foreground --pack %h/.local/share/cyclpaper/packs/jungle_waterfall
-ExecReload=/usr/local/bin/cyclpaper reload --hot
-Restart=on-failure
-
-[Install]
-WantedBy=graphical-session.target
-
+```text
+cyclpaper-wayland [OPTIONS]
+  --pack <PATH>              Initial pack directory or .cycl archive (conflicts with --scene)
+  --scene <PATH>             Initial standalone scene manifest (conflicts with --pack)
+  --variant <NAME>           Initial variant override
+  --socket <PATH>            IPC socket path [default: $XDG_RUNTIME_DIR/cyclpaper.sock]
+  --fps-cap <INT>            Maximum presentation FPS [default: 60]
+  --pause-on-fullscreen      Suspend ticks when compositor withholds frame callbacks
+  --quiet                    Suppress non-error logs (conflicts with --verbose)
+  --verbose                  Print debug diagnostics on stderr
 ```
 
-Pair with a user timer or `cyclpaper clock --watch 60000` (and re-trigger on resume/TZ changes) to keep variants synced to the clock.
+---
+
+## Configuration File & Environment Variables
+
+`cyclpaper` reads an optional JSON configuration file from `$XDG_CONFIG_HOME/cyclpaper/config.json` (or `~/.config/cyclpaper/config.json`, overridable via `--config`):
+
+```json
+{
+  "socket": "/run/user/1000/cyclpaper.sock",
+  "pack": "/home/you/.local/share/cyclpaper/packs/jungle_waterfall_clear",
+  "variant": "day",
+  "fps_cap": 60,
+  "pause_on_fullscreen": true
+}
+```
+
+All fields are optional; unknown fields are rejected. Valid keys: `socket`, `pack`, `scene`, `variant`, `fps_cap`, `pause_on_fullscreen`.
+
+| Variable                     | Purpose                                                              |
+| ---------------------------- | -------------------------------------------------------------------- |
+| `CYCLPAPER_HOST`             | Override host binary launched by `cyclpaper daemon`                  |
+| `CYCLPAPER_PLUGIN_PATH`      | Colon-separated directories searched for `cyclpaper-*` plugins first |
+| `CYCLPAPER_SHOW_ALL_PLUGINS` | Set to `1` or `true` to show inactive plugins in `cyclpaper`         |
+| `XDG_RUNTIME_DIR`            | Default directory for `cyclpaper.sock`                               |
+| `XDG_CONFIG_HOME`            | Default base directory for `cyclpaper/config.json`                   |
