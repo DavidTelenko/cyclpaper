@@ -596,8 +596,12 @@ dependencies = [
 name = "cyclpaper-kde"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "clap",
  "cycl-core",
  "cycl-ipc",
+ "serde",
+ "serde_json",
  "tempfile",
 ]
 

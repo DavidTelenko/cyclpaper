@@ -13,7 +13,7 @@ cycl-core = { path = "crates/cycl-core" }
 cycl-ipc = { path = "crates/cycl-ipc" }
 anyhow = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-clap = { version = "4.6", features = ["derive"] }
+clap = { version = "4.6", features = ["derive", "string"] }
 criterion = { version = "0.8", default-features = false }
 humantime = "2.4"
 json_comments = "0.2"

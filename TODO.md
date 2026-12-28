@@ -149,7 +149,7 @@ Keep Wayland/compositor and OS surface specifics strictly at the **crate boundar
   - `pack`: Packages a manifest tree into a single `.cycl` (zip) archive. If the directory already contains `.cycl` archives as mono layers for variants instead of directories, assemble the resulting archive as flat archive (do not bail out in such situations).
   - `validate`: Validates directory packs, manifests, and in-memory `.cycl` archives (rejecting path traversal, missing variant assets, out-of-bounds ranges, and broken `schedule_hints.clock` targets).
 
-- `cyclpaper`: Daemon controller CLI (IPC client only; no Wayland crates).
+- `cyclpaper`: Daemon controller CLI (IPC client only; no Wayland or KDE crates). Supports dynamic subcommand plugins (`cyclpaper-<name>` probed via `--cyclpaper-plugin-meta` from `cycl-ipc::PluginMeta`) so DE-specific commands only appear when active in the current environment.
   - `daemon`: Spawns/connects to the platform wallpaper host (add `examples/systemd/cyclpaper.service` user unit).
   - `apply`: Applies a variant (`dawn`/`day`/`dusk`/`night`/weather) with optional transition duration and sticky/TTL override.
   - `set`: Sets playback position explicitly (define exact semantics: frame index vs normalized phase vs step offset) and marks a manual override until `apply` or reset.
@@ -159,5 +159,5 @@ Keep Wayland/compositor and OS surface specifics strictly at the **crate boundar
   - `stop`
 
 - `cyclpaper-wayland` (Linux target for v1): Layer-shell / GPU LUT wallpaper host implementing the daemon trait from `cycl-ipc` + `cycl-core`.
-- `cyclpaper-kde` (KDE Plasma 6 native wallpaper plugin): Rust C-ABI host (`libcyclpaper_kde.so`) wrapping `cycl-ipc::DaemonEngine` + `IpcListener`, paired with a Qt6/QML `QQuickItem` (`org.cyclpaper.kde`) and Plasma 6 `Plasma/Wallpaper` package (`org.cyclpaper.wallpaper`) under `crates/cyclpaper-kde/plasma/`. Works on both KDE Wayland and X11 because `plasmashell` renders it directly inside the desktop containment while still accepting `cyclpaper` CLI IPC commands (`apply`, `set`, `clock`, `status`, `reload`, `stop`).
+- `cyclpaper-kde` (KDE Plasma 6 native wallpaper plugin): Rust C-ABI host (`libcyclpaper_kde.so`) wrapping `cycl-ipc::DaemonEngine` + `IpcListener`, paired with a Qt6/QML `QQuickItem` (`org.cyclpaper.kde`), Plasma 6 `Plasma/Wallpaper` package (`org.cyclpaper.wallpaper`), and the `cyclpaper-kde` plugin CLI binary exposing `cyclpaper kde install|uninstall|status` dynamically inside KDE sessions (no shell install script). Works on both KDE Wayland and X11 because `plasmashell` renders it directly inside the desktop containment while still accepting `cyclpaper` CLI IPC commands (`apply`, `set`, `clock`, `status`, `reload`, `stop`).
 - Future Windows host lives in its own crate without touching core logic.

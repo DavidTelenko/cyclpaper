@@ -205,3 +205,76 @@ fn cli_validation_and_error_cases() {
         .unwrap();
     assert!(!out.status.success());
 }
+
+#[test]
+fn dynamic_plugin_discovery_respects_active_flag_and_forwards_global_env() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let plugin_path = tmp.path().join("cyclpaper-mockde");
+    let script = r#"#!/usr/bin/env sh
+if [ "$1" = "--cyclpaper-plugin-meta" ]; then
+    active="false"
+    if [ "$MOCKDE_ACTIVE" = "1" ]; then
+        active="true"
+    fi
+    printf '{"name":"mockde","about":"Mock DE plugin","active":%s}\n' "$active"
+    exit 0
+fi
+printf 'args=%s json=%s sock=%s\n' "$*" "$CYCLPAPER_JSON" "$CYCLPAPER_SOCKET"
+"#;
+    std::fs::write(&plugin_path, script).unwrap();
+    let mut perms = std::fs::metadata(&plugin_path).unwrap().permissions();
+    perms.set_mode(0o755);
+    std::fs::set_permissions(&plugin_path, perms).unwrap();
+
+    // 1. Inactive environment: `mockde` is NOT listed in `--help` and is rejected as a subcommand.
+    let help_inactive = bin()
+        .env("CYCLPAPER_PLUGIN_PATH", tmp.path())
+        .env_remove("MOCKDE_ACTIVE")
+        .env_remove("CYCLPAPER_SHOW_ALL_PLUGINS")
+        .arg("--help")
+        .output()
+        .unwrap();
+    assert!(help_inactive.status.success());
+    let help_text = String::from_utf8_lossy(&help_inactive.stdout);
+    assert!(
+        !help_text.contains("mockde"),
+        "inactive plugin should not appear in --help: {help_text}"
+    );
+
+    let invoke_inactive = bin()
+        .env("CYCLPAPER_PLUGIN_PATH", tmp.path())
+        .env_remove("MOCKDE_ACTIVE")
+        .env_remove("CYCLPAPER_SHOW_ALL_PLUGINS")
+        .arg("mockde")
+        .output()
+        .unwrap();
+    assert!(!invoke_inactive.status.success());
+
+    // 2. Active environment: `mockde` appears in `--help` and dispatches with forwarded globals.
+    let help_active = bin()
+        .env("CYCLPAPER_PLUGIN_PATH", tmp.path())
+        .env("MOCKDE_ACTIVE", "1")
+        .arg("--help")
+        .output()
+        .unwrap();
+    assert!(help_active.status.success());
+    let help_active_text = String::from_utf8_lossy(&help_active.stdout);
+    assert!(
+        help_active_text.contains("mockde"),
+        "active plugin should appear in --help: {help_active_text}"
+    );
+
+    let invoke_active = bin()
+        .env("CYCLPAPER_PLUGIN_PATH", tmp.path())
+        .env("MOCKDE_ACTIVE", "1")
+        .args(["--json", "--socket", "/tmp/custom.sock", "mockde", "hello", "--flag"])
+        .output()
+        .unwrap();
+    assert!(invoke_active.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&invoke_active.stdout).trim(),
+        "args=hello --flag json=1 sock=/tmp/custom.sock"
+    );
+}

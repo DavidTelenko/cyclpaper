@@ -5,11 +5,16 @@
 //! serve requests accepted by [`IpcListener`].
 
 pub mod daemon;
+pub mod plugin;
 pub mod protocol;
 pub mod transport;
 
 pub use daemon::{
     DaemonConfig, DaemonEngine, WallpaperHost, local_clock_now, parse_clock_or_iso8601,
+};
+pub use plugin::{
+    ENV_JSON, ENV_QUIET, ENV_SOCKET, ENV_VERBOSE, PLUGIN_META_FLAG, PLUGIN_PATH_ENV, PluginMeta,
+    SHOW_ALL_PLUGINS_ENV,
 };
 pub use protocol::{
     ApplyRequest, ClockTickRequest, NextSchedule, OverrideState, PROTOCOL_VERSION, ReloadRequest,

@@ -194,6 +194,25 @@ cyclpaper stop [OPTIONS]
 
 ```
 
+### Dynamic Subcommand Plugins (`cyclpaper <plugin>`)
+
+`cyclpaper` dynamically discovers external `cyclpaper-<name>` plugin binaries (searching `CYCLPAPER_PLUGIN_PATH`, the `cyclpaper` executable directory, and `$PATH`) by probing `--cyclpaper-plugin-meta` (`cycl_ipc::PluginMeta`). Plugins whose `active` field is `true` for the current environment are automatically registered in `cyclpaper --help` and dispatched with global flags forwarded via `CYCLPAPER_*` environment variables.
+
+#### `cyclpaper kde` (provided by `cyclpaper-kde`, active only in KDE Plasma sessions)
+
+```text
+cyclpaper kde install [OPTIONS]
+  --user                     Install QML plugin to ~/.local/lib/qt6/qml (no sudo)
+  --qml-dir <DIR>            Override Qt6 QML plugin install directory
+  --lib-dir <DIR>            Override directory containing libcyclpaper_kde.so
+  --source-dir <DIR>         Use a local crates/cyclpaper-kde checkout instead of embedded sources
+  --no-sudo                  Never invoke sudo
+
+cyclpaper kde uninstall [--user] [--qml-dir <DIR>] [--no-sudo]
+cyclpaper kde status    [--qml-dir <DIR>] [--json]
+
+```
+
 ---
 
 ## Example `systemd --user` Flow (`examples/systemd/cyclpaper.service`)

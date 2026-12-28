@@ -2,13 +2,15 @@
 
 mod config;
 mod out;
+mod plugin;
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::{Arg, Args, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use cycl_core::{BlendMode, Bundle, schedule};
 use cycl_ipc::{
     ApplyRequest, ClockTickRequest, ReloadRequest, Request, Response, SetRequest, StatusSnapshot,
@@ -460,7 +462,61 @@ fn run(cli: Cli) -> Result<ExitCode> {
 }
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let plugins = plugin::discover_active();
+    let mut cmd = Cli::command();
+    for p in &plugins {
+        cmd = cmd.subcommand(
+            clap::Command::new(p.meta.name.clone())
+                .about(p.meta.about.clone())
+                .disable_help_flag(true)
+                .disable_help_subcommand(true)
+                .arg(
+                    Arg::new("args")
+                        .num_args(0..)
+                        .trailing_var_arg(true)
+                        .allow_hyphen_values(true)
+                        .value_parser(clap::value_parser!(OsString)),
+                ),
+        );
+    }
+
+    let matches = cmd.get_matches();
+
+    if let Some((sub_name, sub_matches)) = matches.subcommand()
+        && let Some(found) = plugins.iter().find(|p| p.meta.name == sub_name)
+    {
+        let global = GlobalArgs {
+            json: matches.get_flag("json"),
+            quiet: matches.get_flag("quiet"),
+            verbose: matches.get_flag("verbose"),
+            config: matches.get_one::<PathBuf>("config").cloned(),
+            socket: matches.get_one::<PathBuf>("socket").cloned(),
+        };
+        let args: Vec<OsString> = sub_matches
+            .get_many::<OsString>("args")
+            .map(|vals| vals.cloned().collect())
+            .unwrap_or_default();
+        let socket = global
+            .socket
+            .clone()
+            .or_else(|| {
+                Config::load(global.config.as_deref())
+                    .ok()
+                    .and_then(|c| c.socket)
+            });
+        return match plugin::exec_plugin(found, &global, socket.as_deref(), &args) {
+            Ok(code) => code,
+            Err(e) => {
+                global.error(&e);
+                ExitCode::FAILURE
+            }
+        };
+    }
+
+    let cli = match Cli::from_arg_matches(&matches) {
+        Ok(c) => c,
+        Err(e) => e.exit(),
+    };
     let global = cli.global.clone();
     match run(cli) {
         Ok(code) => code,
