@@ -158,4 +158,6 @@ Keep Wayland/compositor and OS surface specifics strictly at the **crate boundar
   - `reload`
   - `stop`
 
-- `cyclpaper-wayland` (Linux target for v1): Layer-shell / GPU LUT wallpaper host implementing the daemon trait from `cycl-ipc` + `cycl-core`. Future Windows host lives in its own crate without touching core logic.
+- `cyclpaper-wayland` (Linux target for v1): Layer-shell / GPU LUT wallpaper host implementing the daemon trait from `cycl-ipc` + `cycl-core`.
+- `cyclpaper-kde` (KDE Plasma 6 native wallpaper plugin): Rust C-ABI host (`libcyclpaper_kde.so`) wrapping `cycl-ipc::DaemonEngine` + `IpcListener`, paired with a Qt6/QML `QQuickItem` (`org.cyclpaper.kde`) and Plasma 6 `Plasma/Wallpaper` package (`org.cyclpaper.wallpaper`) under `crates/cyclpaper-kde/plasma/`. Works on both KDE Wayland and X11 because `plasmashell` renders it directly inside the desktop containment while still accepting `cyclpaper` CLI IPC commands (`apply`, `set`, `clock`, `status`, `reload`, `stop`).
+- Future Windows host lives in its own crate without touching core logic.

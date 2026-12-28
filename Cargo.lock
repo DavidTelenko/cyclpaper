@@ -593,6 +593,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cyclpaper-kde"
+version = "0.1.0"
+dependencies = [
+ "cycl-core",
+ "cycl-ipc",
+ "tempfile",
+]
+
+[[package]]
 name = "cyclpaper-wayland"
 version = "0.1.0"
 dependencies = [

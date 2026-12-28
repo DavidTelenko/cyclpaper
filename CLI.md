@@ -7,6 +7,7 @@ Workspace layout for **cycle paper**:
 - `cycl` — authoring, conversion, validation, packaging, baking, and preview CLI.
 - `cyclpaper` — wallpaper daemon controller CLI (IPC client only; no Wayland crates).
 - `cyclpaper-wayland` — Linux Wayland (`layer-shell` + GPU LUT) wallpaper host implementing the daemon contract over `cycl-ipc` + `cycl-core`.
+- `cyclpaper-kde` — KDE Plasma 6 native wallpaper plugin host (`libcyclpaper_kde.so` + Qt6/QML `Plasma/Wallpaper` package) implementing the same `cycl-ipc` daemon contract directly inside `plasmashell` (Wayland and X11).
 
 > **Alpha note:** Keep `version: 1` in manifests and JSON Schemas during alpha iteration; rely on `cycl validate` structural checks, archive entry/path checks, and magic headers to catch breaking changes loudly.
 
@@ -103,11 +104,11 @@ Checks enforced:
 
 ## 2. `cyclpaper` (Wallpaper Daemon Controller CLI)
 
-Thin IPC client talking to `cyclpaper-wayland` over `AF_UNIX` (e.g., `$XDG_RUNTIME_DIR/cyclpaper.sock`, newline-delimited JSON using `cycl-ipc` messages).
+Thin IPC client talking to the active wallpaper host (`cyclpaper-wayland` or the KDE Plasma `cyclpaper-kde` plugin) over `AF_UNIX` (e.g., `$XDG_RUNTIME_DIR/cyclpaper.sock`, newline-delimited JSON using `cycl-ipc` messages).
 
 ### `cyclpaper daemon`
 
-Starts the wallpaper daemon (or delegates to the platform host crate). Ship an example user unit at `examples/systemd/cyclpaper.service`.
+Starts the standalone Wayland wallpaper daemon (`cyclpaper-wayland`). Ship an example user unit at `examples/systemd/cyclpaper.service`. On KDE Plasma 6, you do not need to run `cyclpaper daemon`—`plasmashell` hosts `cyclpaper-kde` directly and listens on the same IPC socket, so `apply`, `set`, `clock`, `status`, `reload`, and `stop` work identically.
 
 ```text
 cyclpaper daemon [OPTIONS]

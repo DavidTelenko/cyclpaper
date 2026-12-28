@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+      http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name=""/>
+
+  <group name="General">
+    <entry name="SourcePath" type="String">
+      <label>Path to a cyclpaper pack directory, .cycl archive, or manifest.json</label>
+      <default></default>
+    </entry>
+    <entry name="Variant" type="String">
+      <label>Optional variant name (leave empty for pack default or clock schedule)</label>
+      <default></default>
+    </entry>
+    <entry name="SocketPath" type="String">
+      <label>Optional IPC Unix socket path (leave empty for $XDG_RUNTIME_DIR/cyclpaper.sock)</label>
+      <default></default>
+    </entry>
+    <entry name="FpsCap" type="Int">
+      <label>Maximum animation frame rate</label>
+      <default>60</default>
+    </entry>
+    <entry name="EnableIpc" type="Bool">
+      <label>Listen on the cyclpaper IPC socket for CLI control</label>
+      <default>true</default>
+    </entry>
+    <entry name="PauseOnOccluded" type="Bool">
+      <label>Pause cycling when the desktop is hidden or locked</label>
+      <default>true</default>
+    </entry>
+    <entry name="Smooth" type="Bool">
+      <label>Use linear filtering instead of crisp nearest-neighbor pixel scaling</label>
+      <default>false</default>
+    </entry>
+  </group>
+
+</kcfg>

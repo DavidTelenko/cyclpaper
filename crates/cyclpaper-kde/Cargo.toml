@@ -1,0 +1,24 @@
+[package]
+name = "cyclpaper-kde"
+description = "KDE Plasma 6 native wallpaper plugin host (Rust FFI core + Qt6/QML plugin) for cyclpaper."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+cycl-core.workspace = true
+cycl-ipc.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints.rust]
+warnings = "deny"
+unsafe_code = "warn"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
