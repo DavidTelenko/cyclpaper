@@ -90,7 +90,8 @@ impl Transition {
         if self.duration_ms <= 0.0 {
             1.0
         } else {
-            self.curve.apply((self.elapsed_ms / self.duration_ms) as f32)
+            self.curve
+                .apply((self.elapsed_ms / self.duration_ms) as f32)
         }
     }
 }
@@ -360,8 +361,11 @@ impl PackPlayer {
                 let Bundle::Pack(p) = &self.bundle else {
                     return None;
                 };
-                resolve(&p.manifest.schedule_hints.clock, *t)
-                    .and_then(|plan| p.variants.get_key_value(&plan.variant).map(|(k, _)| k.as_str()))
+                resolve(&p.manifest.schedule_hints.clock, *t).and_then(|plan| {
+                    p.variants
+                        .get_key_value(&plan.variant)
+                        .map(|(k, _)| k.as_str())
+                })
             }
             PlaybackMode::Manual { current, .. } => Some(current.as_str()),
         }
@@ -420,7 +424,11 @@ impl PackPlayer {
 
     /// Steps to the next (`+1`) or previous (`-1`) variant in sorted order.
     pub fn step_variant(&mut self, step: isize) {
-        let names: Vec<String> = self.variant_names().into_iter().map(str::to_owned).collect();
+        let names: Vec<String> = self
+            .variant_names()
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
         if names.is_empty() {
             return;
         }
@@ -475,7 +483,8 @@ impl PackPlayer {
             PlaybackMode::Single => ("", "", 0.0),
             PlaybackMode::Clock(t) => {
                 if self.variant_blend
-                    && let Some(sample) = resolve_continuous(&pack.manifest.schedule_hints.clock, *t)
+                    && let Some(sample) =
+                        resolve_continuous(&pack.manifest.schedule_hints.clock, *t)
                 {
                     let from = pack
                         .variants
@@ -536,9 +545,11 @@ impl PackPlayer {
             if self.primary.variant != *target_name {
                 if can_palette_blend(&pack.variants[&self.primary.variant], target_scene) {
                     self.primary.variant = target_name.clone();
-                    self.primary
-                        .animator
-                        .set_blended_base(&target_scene.image.palette, &target_scene.image.palette, 0.0);
+                    self.primary.animator.set_blended_base(
+                        &target_scene.image.palette,
+                        &target_scene.image.palette,
+                        0.0,
+                    );
                     self.primary.renderer.invalidate();
                 } else {
                     let steps = preserve.then(|| self.primary.animator.steps());
@@ -586,9 +597,11 @@ impl PackPlayer {
             }
             let key = (from_name, to_name, t.to_bits());
             if self.last_palette_blend.as_ref() != Some(&key) {
-                self.primary
-                    .animator
-                    .set_blended_base(&from_scene.image.palette, &to_scene.image.palette, t);
+                self.primary.animator.set_blended_base(
+                    &from_scene.image.palette,
+                    &to_scene.image.palette,
+                    t,
+                );
                 self.primary.renderer.invalidate();
                 self.last_palette_blend = Some(key);
             }
@@ -609,10 +622,7 @@ impl PackPlayer {
                 steps.as_deref(),
             );
         }
-        let need_sec = self
-            .secondary
-            .as_ref()
-            .is_none_or(|s| s.variant != to_name);
+        let need_sec = self.secondary.as_ref().is_none_or(|s| s.variant != to_name);
         if need_sec {
             let steps = preserve.then(|| self.primary.animator.steps());
             self.secondary = Some(ActiveSlot::new(
@@ -643,7 +653,9 @@ mod tests {
     use super::*;
     use crate::image::IndexedImage;
     use crate::manifest::{Cycle, CycleManifest, CycleMode, Version};
-    use crate::pack::{DEFAULT_VARIANTS_DIR, PackManifest, ScheduleHints, Transitions, VariantEntry};
+    use crate::pack::{
+        DEFAULT_VARIANTS_DIR, PackManifest, ScheduleHints, Transitions, VariantEntry,
+    };
 
     fn make_scene(palette: Vec<[u8; 4]>, pixels: Vec<u8>, cycles: Vec<Cycle>) -> Scene {
         Scene {
@@ -703,7 +715,11 @@ mod tests {
         );
         variants.insert(
             "b".into(),
-            make_scene(vec![[100, 0, 0, 255], [100, 200, 0, 255]], vec![0, 1], vec![]),
+            make_scene(
+                vec![[100, 0, 0, 255], [100, 200, 0, 255]],
+                vec![0, 1],
+                vec![],
+            ),
         );
         let clock = [
             ("a".into(), "06:00".parse().unwrap()),
@@ -723,7 +739,10 @@ mod tests {
         let frame = player.render();
         assert_eq!(frame[0], PixelFormat::Argb32.pack([50, 0, 0, 255]));
         assert_eq!(frame[1], PixelFormat::Argb32.pack([50, 150, 100, 255]));
-        assert!(player.secondary.is_none(), "should use palette-space fast path");
+        assert!(
+            player.secondary.is_none(),
+            "should use palette-space fast path"
+        );
 
         // Disabling variant blend snaps to `a` (active at 12:00).
         player.set_variant_blend(false);
@@ -766,11 +785,17 @@ mod tests {
             PixelFormat::Argb32,
         )
         .unwrap();
-        assert_eq!(player.render()[1], PixelFormat::Argb32.pack([200, 0, 0, 255]));
+        assert_eq!(
+            player.render()[1],
+            PixelFormat::Argb32.pack([200, 0, 0, 255])
+        );
         player.switch_variant("b");
         player.advance(0.5); // half of 1000ms linear transition
         let mid = player.render().to_vec();
-        assert!(player.secondary.is_some(), "should use pixel-space fallback");
+        assert!(
+            player.secondary.is_some(),
+            "should use pixel-space fallback"
+        );
         assert_eq!(mid[0], PixelFormat::Argb32.pack([0, 100, 0, 255]));
         assert_eq!(mid[1], PixelFormat::Argb32.pack([100, 0, 0, 255]));
         player.advance(0.6); // completes transition
@@ -823,7 +848,11 @@ mod tests {
         player.seek_frame(30);
         assert!(player.steps()[0] > 0.0);
 
-        assert!(player.switch_variant_with_duration("missing", None).is_err());
+        assert!(
+            player
+                .switch_variant_with_duration("missing", None)
+                .is_err()
+        );
         player.switch_variant_with_duration("b", Some(200)).unwrap();
         assert!(player.is_transitioning());
         player.advance(0.25);

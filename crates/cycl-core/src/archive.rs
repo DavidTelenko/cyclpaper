@@ -51,13 +51,20 @@ fn add_scene(
     let manifest = CycleManifest::parse(&src.display(manifest_file), &raw)?;
     files.insert(join(target_dir, target_manifest)?, raw);
     if src.is_file(&manifest.image) || !(has_shared_image && manifest.image == DEFAULT_IMAGE) {
-        files.insert(join(target_dir, &manifest.image)?, src.read(&manifest.image)?);
+        files.insert(
+            join(target_dir, &manifest.image)?,
+            src.read(&manifest.image)?,
+        );
     }
     Ok(())
 }
 
 fn add_schemas(files: &mut BTreeMap<String, Vec<u8>>, root: &Root) -> Result<()> {
-    for name in root.list().into_iter().filter(|n| n.ends_with(SCHEMA_SUFFIX)) {
+    for name in root
+        .list()
+        .into_iter()
+        .filter(|n| n.ends_with(SCHEMA_SUFFIX))
+    {
         files.insert(join("", &name)?, root.read(&name)?);
     }
     if root.is_dir(SCHEMA_DIR) {
@@ -72,7 +79,10 @@ fn add_schemas(files: &mut BTreeMap<String, Vec<u8>>, root: &Root) -> Result<()>
 /// Collects archive entries for the bundle rooted at `dir`.
 pub fn collect(dir: &Path, opts: BuildOptions) -> Result<(EntryKind, BTreeMap<String, Vec<u8>>)> {
     if !dir.is_dir() {
-        return Err(Error::invalid(dir.display().to_string(), "expected a scene or pack directory"));
+        return Err(Error::invalid(
+            dir.display().to_string(),
+            "expected a scene or pack directory",
+        ));
     }
     let entry = locate(dir)?;
     // Full load guarantees the archive will be loadable (images decode, ranges in bounds).

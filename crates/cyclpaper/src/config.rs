@@ -32,7 +32,6 @@ impl Config {
         }
         let text = std::fs::read_to_string(&path)
             .with_context(|| format!("failed to read config `{}`", path.display()))?;
-        serde_json::from_str(&text)
-            .with_context(|| format!("invalid config `{}`", path.display()))
+        serde_json::from_str(&text).with_context(|| format!("invalid config `{}`", path.display()))
     }
 }

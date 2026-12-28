@@ -20,7 +20,9 @@ pub enum Error {
     Image { path: String, message: String },
     #[error("{path}: invalid archive: {message}")]
     Archive { path: String, message: String },
-    #[error("unsafe path `{0}`: paths must be relative and must not contain `..`, `\\`, drive prefixes or a leading `/`")]
+    #[error(
+        "unsafe path `{0}`: paths must be relative and must not contain `..`, `\\`, drive prefixes or a leading `/`"
+    )]
     UnsafePath(String),
     #[error("{0}: not found")]
     NotFound(String),

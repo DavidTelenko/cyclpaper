@@ -70,7 +70,9 @@ impl std::str::FromStr for BlendMode {
         match s {
             "standard" => Ok(Self::Standard),
             "blend" => Ok(Self::Blend),
-            other => Err(format!("unknown blend mode `{other}` (expected standard|blend)")),
+            other => Err(format!(
+                "unknown blend mode `{other}` (expected standard|blend)"
+            )),
         }
     }
 }

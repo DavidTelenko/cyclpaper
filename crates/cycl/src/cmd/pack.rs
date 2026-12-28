@@ -49,8 +49,19 @@ pub fn run(out: &Output, args: Args) -> Result<ExitCode> {
     )?;
     std::fs::write(&args.out, &built.bytes).with_context(|| args.out.display().to_string())?;
     out.emit(
-        &Packed { out: &args.out, entries: &built.entries, bytes: built.bytes.len() },
-        || format!("wrote {} ({} entries, {} bytes)", args.out.display(), built.entries.len(), built.bytes.len()),
+        &Packed {
+            out: &args.out,
+            entries: &built.entries,
+            bytes: built.bytes.len(),
+        },
+        || {
+            format!(
+                "wrote {} ({} entries, {} bytes)",
+                args.out.display(),
+                built.entries.len(),
+                built.bytes.len()
+            )
+        },
     );
     Ok(ExitCode::SUCCESS)
 }

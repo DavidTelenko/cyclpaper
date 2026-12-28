@@ -7,12 +7,19 @@ const SCENE: &str = "{filename:'T.LBM',width:4,height:2,colors:[[0,0,0],[255,0,0
     cycles:[{reverse:0,rate:280,low:1,high:3}],pixels:[0,1,2,3,3,2,1,0]}";
 
 fn cycl(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_cycl")).args(args).output().unwrap()
+    Command::new(env!("CARGO_BIN_EXE_cycl"))
+        .args(args)
+        .output()
+        .unwrap()
 }
 
 fn ok(args: &[&str]) -> String {
     let out = cycl(args);
-    assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8(out.stdout).unwrap()
 }
 
@@ -30,7 +37,11 @@ fn transform_validate_pack_render() {
     assert!(scene.join("manifest.json").is_file() && scene.join("scene.png").is_file());
 
     // Refuses to clobber without --overwrite.
-    assert!(!cycl(&["transform", s(&src), "--out", s(&scene)]).status.success());
+    assert!(
+        !cycl(&["transform", s(&src), "--out", s(&scene)])
+            .status
+            .success()
+    );
     ok(&["transform", s(&src), "--out", s(&scene), "--overwrite"]);
 
     ok(&["validate", "--strict", "--check-images", s(&scene)]);
@@ -40,7 +51,16 @@ fn transform_validate_pack_render() {
     assert!(report.contains("\"archived\":true"), "{report}");
 
     let apng = dir.path().join("t.apng");
-    ok(&["render", s(&archive), "--out", s(&apng), "--duration", "1s", "--fps", "10"]);
+    ok(&[
+        "render",
+        s(&archive),
+        "--out",
+        s(&apng),
+        "--duration",
+        "1s",
+        "--fps",
+        "10",
+    ]);
     let decoder = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&apng).unwrap()));
     let reader = decoder.read_info().unwrap();
     assert_eq!(reader.info().animation_control().unwrap().num_frames, 10);
@@ -49,7 +69,11 @@ fn transform_validate_pack_render() {
 #[test]
 fn failures_exit_nonzero() {
     let dir = tempfile::tempdir().unwrap();
-    assert!(!cycl(&["validate", s(&dir.path().join("missing"))]).status.success());
+    assert!(
+        !cycl(&["validate", s(&dir.path().join("missing"))])
+            .status
+            .success()
+    );
     let out = cycl(&["render", s(dir.path()), "--out", "x.webm"]);
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("webm"));

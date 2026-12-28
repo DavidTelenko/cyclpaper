@@ -43,7 +43,10 @@ mod tests {
                 std::fs::write(&path, &contents).unwrap();
             }
             let on_disk = std::fs::read_to_string(&path).unwrap_or_default();
-            assert_eq!(on_disk, contents, "{name} is stale; run UPDATE_SCHEMAS=1 cargo test");
+            assert_eq!(
+                on_disk, contents,
+                "{name} is stale; run UPDATE_SCHEMAS=1 cargo test"
+            );
         }
     }
 }

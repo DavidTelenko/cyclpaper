@@ -7,7 +7,9 @@ use std::hint::black_box;
 
 fn scene(width: u32, height: u32) -> (IndexedImage, Vec<Cycle>) {
     let palette = (0..=255u8).map(|i| [i, 255 - i, i / 2, 255]).collect();
-    let pixels = (0..width * height).map(|i| (i.wrapping_mul(2654435761) >> 24) as u8).collect();
+    let pixels = (0..width * height)
+        .map(|i| (i.wrapping_mul(2654435761) >> 24) as u8)
+        .collect();
     let cycle = |name: &str, start, end, rate_hz, mode| Cycle {
         name: Some(name.into()),
         start,
@@ -21,7 +23,10 @@ fn scene(width: u32, height: u32) -> (IndexedImage, Vec<Cycle>) {
         cycle("c", 48, 63, 8.0, CycleMode::Reverse),
         cycle("d", 64, 71, 1.2, CycleMode::Pingpong),
     ];
-    (IndexedImage::new(width, height, palette, pixels).expect("image"), cycles)
+    (
+        IndexedImage::new(width, height, palette, pixels).expect("image"),
+        cycles,
+    )
 }
 
 fn frame(c: &mut Criterion) {

@@ -56,14 +56,22 @@ fn parse_remap(s: &str) -> Result<(u8, [u8; 3]), String> {
     let (idx, rgb) = s
         .split_once('=')
         .ok_or_else(|| format!("invalid remap `{s}` (expected INDEX=R,G,B)"))?;
-    let idx: u8 = idx.parse().map_err(|_| format!("invalid palette index `{idx}`"))?;
+    let idx: u8 = idx
+        .parse()
+        .map_err(|_| format!("invalid palette index `{idx}`"))?;
     let parts: Vec<&str> = rgb.split(',').collect();
     if parts.len() != 3 {
         return Err(format!("invalid RGB `{rgb}` (expected R,G,B)"));
     }
-    let r: u8 = parts[0].parse().map_err(|_| format!("invalid red `{}`", parts[0]))?;
-    let g: u8 = parts[1].parse().map_err(|_| format!("invalid green `{}`", parts[1]))?;
-    let b: u8 = parts[2].parse().map_err(|_| format!("invalid blue `{}`", parts[2]))?;
+    let r: u8 = parts[0]
+        .parse()
+        .map_err(|_| format!("invalid red `{}`", parts[0]))?;
+    let g: u8 = parts[1]
+        .parse()
+        .map_err(|_| format!("invalid green `{}`", parts[1]))?;
+    let b: u8 = parts[2]
+        .parse()
+        .map_err(|_| format!("invalid blue `{}`", parts[2]))?;
     Ok((idx, [r, g, b]))
 }
 
@@ -128,7 +136,9 @@ fn mode_of(reverse: u8) -> Result<CycleMode> {
         0 | 1 => CycleMode::Forward,
         2 => CycleMode::Reverse,
         3 => CycleMode::Pingpong,
-        r => bail!("unsupported canvascycle cycle type {r} (sine waves are not part of the format)"),
+        r => {
+            bail!("unsupported canvascycle cycle type {r} (sine waves are not part of the format)")
+        }
     })
 }
 
@@ -163,7 +173,10 @@ fn convert_cycles(raw_cycles: &[RawCycle], palette_len: usize) -> Result<Vec<Cyc
         let (Ok(start), Ok(end)) = (start, end) else {
             bail!("cycle {i}: range {}..={} exceeds 255", c.low, c.high);
         };
-        ensure!(usize::from(end) < palette_len, "cycle {i}: range {start}..={end} outside the palette");
+        ensure!(
+            usize::from(end) < palette_len,
+            "cycle {i}: range {start}..={end} outside the palette"
+        );
         cycles.push(Cycle {
             name: Some(format!("range_{start}_{end}")),
             start,
@@ -177,14 +190,25 @@ fn convert_cycles(raw_cycles: &[RawCycle], palette_len: usize) -> Result<Vec<Cyc
 
 /// Converts the source text into an image and manifest (without title/image name).
 fn convert_canvascycle(src: &str) -> Result<(IndexedImage, Vec<Cycle>)> {
-    let raw: RawScene = serde_json::from_str(&js_to_json(src)).context("not a canvascycle scene")?;
-    ensure!(!raw.colors.is_empty() && raw.colors.len() <= 256, "palette must hold 1..=256 colors");
+    let raw: RawScene =
+        serde_json::from_str(&js_to_json(src)).context("not a canvascycle scene")?;
+    ensure!(
+        !raw.colors.is_empty() && raw.colors.len() <= 256,
+        "palette must hold 1..=256 colors"
+    );
     if let Some(&max) = raw.pixels.iter().max() {
-        ensure!(usize::from(max) < raw.colors.len(), "pixel index {max} outside the {} color palette", raw.colors.len());
+        ensure!(
+            usize::from(max) < raw.colors.len(),
+            "pixel index {max} outside the {} color palette",
+            raw.colors.len()
+        );
     }
     let cycles = convert_cycles(&raw.cycles, raw.colors.len())?;
     let palette = raw.colors.iter().map(|&[r, g, b]| [r, g, b, 255]).collect();
-    Ok((IndexedImage::new(raw.width, raw.height, palette, raw.pixels)?, cycles))
+    Ok((
+        IndexedImage::new(raw.width, raw.height, palette, raw.pixels)?,
+        cycles,
+    ))
 }
 
 struct WorldsPack {
@@ -196,8 +220,12 @@ struct WorldsPack {
 
 fn convert_worlds(src: &str, remaps: &[(u8, [u8; 3])]) -> Result<WorldsPack> {
     let inner = strip_worlds_wrapper(src).unwrap_or(src);
-    let raw: RawWorldsScene = serde_json::from_str(&js_to_json(inner)).context("not a worlds scene")?;
-    ensure!(!raw.base.colors.is_empty() && raw.base.colors.len() <= 256, "base palette must hold 1..=256 colors");
+    let raw: RawWorldsScene =
+        serde_json::from_str(&js_to_json(inner)).context("not a worlds scene")?;
+    ensure!(
+        !raw.base.colors.is_empty() && raw.base.colors.len() <= 256,
+        "base palette must hold 1..=256 colors"
+    );
     if let Some(&max) = raw.base.pixels.iter().max() {
         ensure!(
             usize::from(max) < raw.base.colors.len(),
@@ -212,8 +240,16 @@ fn convert_worlds(src: &str, remaps: &[(u8, [u8; 3])]) -> Result<WorldsPack> {
             *slot = rgb;
         }
     }
-    let base_palette = base_colors.iter().map(|&[r, g, b]| [r, g, b, 255]).collect();
-    let image = IndexedImage::new(raw.base.width, raw.base.height, base_palette, raw.base.pixels)?;
+    let base_palette = base_colors
+        .iter()
+        .map(|&[r, g, b]| [r, g, b, 255])
+        .collect();
+    let image = IndexedImage::new(
+        raw.base.width,
+        raw.base.height,
+        base_palette,
+        raw.base.pixels,
+    )?;
 
     let mut parsed_stops: Vec<(u32, String)> = Vec::with_capacity(raw.timeline.len());
     for (offset_str, pal_key) in &raw.timeline {
@@ -223,7 +259,10 @@ fn convert_worlds(src: &str, remaps: &[(u8, [u8; 3])]) -> Result<WorldsPack> {
         parsed_stops.push((secs % ClockTime::SECONDS_PER_DAY, pal_key.clone()));
     }
     parsed_stops.sort_by_key(|(s, _)| *s);
-    ensure!(!parsed_stops.is_empty(), "worlds scene has an empty timeline");
+    ensure!(
+        !parsed_stops.is_empty(),
+        "worlds scene has an empty timeline"
+    );
 
     let mut stops = Vec::with_capacity(parsed_stops.len());
     for (secs, pal_key) in parsed_stops {
@@ -245,7 +284,11 @@ fn convert_worlds(src: &str, remaps: &[(u8, [u8; 3])]) -> Result<WorldsPack> {
         let name = format!("t_{}", clock.to_string().replace(':', "_"));
         stops.push((name, clock, colors));
     }
-    Ok(WorldsPack { image, cycles, stops })
+    Ok(WorldsPack {
+        image,
+        cycles,
+        stops,
+    })
 }
 
 #[derive(Serialize)]
@@ -258,7 +301,8 @@ struct Converted {
 }
 
 pub fn run(out: &Output, args: Args) -> Result<ExitCode> {
-    let src = std::fs::read_to_string(&args.input).with_context(|| args.input.display().to_string())?;
+    let src =
+        std::fs::read_to_string(&args.input).with_context(|| args.input.display().to_string())?;
     let is_worlds = match args.from {
         From::Worlds => true,
         From::Canvascycle => false,
@@ -267,7 +311,8 @@ pub fn run(out: &Output, args: Args) -> Result<ExitCode> {
     if is_worlds {
         return run_worlds(out, &args, &src);
     }
-    let (image, cycles) = convert_canvascycle(&src).with_context(|| args.input.display().to_string())?;
+    let (image, cycles) =
+        convert_canvascycle(&src).with_context(|| args.input.display().to_string())?;
     let manifest_path = args.out.join(DEFAULT_MANIFEST);
     let image_path = args.out.join(DEFAULT_IMAGE);
     super::check_overwrite(&manifest_path, args.overwrite)?;
@@ -276,8 +321,10 @@ pub fn run(out: &Output, args: Args) -> Result<ExitCode> {
     let mut manifest = CycleManifest::new(cycles);
     manifest.title = args.title;
     std::fs::create_dir_all(&args.out).with_context(|| args.out.display().to_string())?;
-    std::fs::write(&image_path, image.encode()?).with_context(|| image_path.display().to_string())?;
-    std::fs::write(&manifest_path, manifest.to_json()).with_context(|| manifest_path.display().to_string())?;
+    std::fs::write(&image_path, image.encode()?)
+        .with_context(|| image_path.display().to_string())?;
+    std::fs::write(&manifest_path, manifest.to_json())
+        .with_context(|| manifest_path.display().to_string())?;
     let converted = Converted {
         manifest: manifest_path,
         image: image_path,
@@ -285,13 +332,19 @@ pub fn run(out: &Output, args: Args) -> Result<ExitCode> {
         variants: None,
     };
     out.emit(&converted, || {
-        format!("wrote {} and {} ({} cycles)", converted.manifest.display(), converted.image.display(), converted.cycles)
+        format!(
+            "wrote {} and {} ({} cycles)",
+            converted.manifest.display(),
+            converted.image.display(),
+            converted.cycles
+        )
     });
     Ok(ExitCode::SUCCESS)
 }
 
 fn run_worlds(out: &Output, args: &Args, src: &str) -> Result<ExitCode> {
-    let worlds = convert_worlds(src, &args.remap).with_context(|| args.input.display().to_string())?;
+    let worlds =
+        convert_worlds(src, &args.remap).with_context(|| args.input.display().to_string())?;
     let pack_path = args.out.join(PACK_FILE);
     let image_path = args.out.join(DEFAULT_IMAGE);
     super::check_overwrite(&pack_path, args.overwrite)?;
@@ -315,7 +368,8 @@ fn run_worlds(out: &Output, args: &Args, src: &str) -> Result<ExitCode> {
         .unwrap_or_else(|| worlds.stops[0].0.clone());
 
     std::fs::create_dir_all(&args.out).with_context(|| args.out.display().to_string())?;
-    std::fs::write(&image_path, worlds.image.encode()?).with_context(|| image_path.display().to_string())?;
+    std::fs::write(&image_path, worlds.image.encode()?)
+        .with_context(|| image_path.display().to_string())?;
 
     for (name, time, palette) in &worlds.stops {
         let vdir = args.out.join(DEFAULT_VARIANTS_DIR).join(name);
@@ -325,7 +379,8 @@ fn run_worlds(out: &Output, args: &Args, src: &str) -> Result<ExitCode> {
         let mut m = CycleManifest::new(worlds.cycles.clone());
         m.title = args.title.as_ref().map(|t| format!("{t} - {time}"));
         m.palette = Some(palette.clone());
-        std::fs::write(&vmanifest_path, m.to_json()).with_context(|| vmanifest_path.display().to_string())?;
+        std::fs::write(&vmanifest_path, m.to_json())
+            .with_context(|| vmanifest_path.display().to_string())?;
         variants.insert(name.clone(), VariantEntry::default());
         clock.insert(name.clone(), *time);
     }
@@ -383,17 +438,33 @@ mod tests {
         assert_eq!(image.pixels, [0, 1, 2, 3]);
         // Inactive and single-slot cycles are dropped; rate is units / 280.
         assert_eq!(cycles.len(), 2);
-        assert_eq!((cycles[0].start, cycles[0].end, cycles[0].rate_hz, cycles[0].mode), (1, 3, 2.0, CycleMode::Reverse));
-        assert_eq!((cycles[1].rate_hz, cycles[1].mode), (1.0, CycleMode::Pingpong));
+        assert_eq!(
+            (
+                cycles[0].start,
+                cycles[0].end,
+                cycles[0].rate_hz,
+                cycles[0].mode
+            ),
+            (1, 3, 2.0, CycleMode::Reverse)
+        );
+        assert_eq!(
+            (cycles[1].rate_hz, cycles[1].mode),
+            (1.0, CycleMode::Pingpong)
+        );
     }
 
     #[test]
     fn rejects_bad_input() {
         let e = |s: &str| format!("{:#}", convert_canvascycle(s).err().unwrap());
         assert!(e("nope").contains("not a canvascycle scene"));
-        assert!(e(&SAMPLE.replace("pixels:[0,1,2,3]", "pixels:[0,1,2,9]")).contains("pixel index 9"));
+        assert!(
+            e(&SAMPLE.replace("pixels:[0,1,2,3]", "pixels:[0,1,2,9]")).contains("pixel index 9")
+        );
         assert!(e(&SAMPLE.replace("high:3", "high:7")).contains("outside the palette"));
-        assert!(e(&SAMPLE.replace("reverse:2", "reverse:4")).contains("unsupported canvascycle cycle type 4"));
+        assert!(
+            e(&SAMPLE.replace("reverse:2", "reverse:4"))
+                .contains("unsupported canvascycle cycle type 4")
+        );
     }
 
     #[test]

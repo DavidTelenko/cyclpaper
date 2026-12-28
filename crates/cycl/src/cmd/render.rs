@@ -57,24 +57,45 @@ fn format_of(args: &Args) -> Result<Format> {
     if let Some(f) = args.format {
         return Ok(f);
     }
-    match args.out.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
+    match args
+        .out
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
         Some("apng" | "png") => Ok(Format::Apng),
         Some("webm") => bail!("webm output is not supported yet; use .apng"),
-        _ => bail!("cannot infer the output format from {}; pass --format", args.out.display()),
+        _ => bail!(
+            "cannot infer the output format from {}; pass --format",
+            args.out.display()
+        ),
     }
 }
 
 pub fn run(out: &Output, args: Args) -> Result<ExitCode> {
     let Format::Apng = format_of(&args)?;
     ensure!(args.fps > 0, "--fps must be positive");
-    ensure!(args.speed.is_finite() && args.speed > 0.0, "--speed must be positive");
+    ensure!(
+        args.speed.is_finite() && args.speed > 0.0,
+        "--speed must be positive"
+    );
     let frames = (args.duration.as_secs_f64() * f64::from(args.fps)).round() as u32;
-    ensure!(frames > 0, "--duration is shorter than one frame at {} fps", args.fps);
+    ensure!(
+        frames > 0,
+        "--duration is shorter than one frame at {} fps",
+        args.fps
+    );
     super::check_overwrite(&args.out, args.overwrite)?;
 
     let bundle = Bundle::load(&args.path)?;
     let (variant, scene) = bundle.scene(args.variant.as_deref())?;
-    out.debug(|| format!("rendering {:?} variant {variant:?}: {frames} frames", scene.location));
+    out.debug(|| {
+        format!(
+            "rendering {:?} variant {variant:?}: {frames} frames",
+            scene.location
+        )
+    });
     let mut animator = scene.animator();
     animator.set_speed(args.speed);
     if let Some(blend) = args.blend {
@@ -83,11 +104,15 @@ pub fn run(out: &Output, args: Args) -> Result<ExitCode> {
     let mut renderer = Renderer::new(&scene.image, &animator, PixelFormat::Rgba8);
 
     let file = File::create(&args.out).with_context(|| args.out.display().to_string())?;
-    let mut encoder = png::Encoder::new(BufWriter::new(file), scene.image.width, scene.image.height);
+    let mut encoder =
+        png::Encoder::new(BufWriter::new(file), scene.image.width, scene.image.height);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.set_animated(frames, args.loop_count)?;
-    encoder.set_frame_delay(1, u16::try_from(args.fps).context("--fps is too large for APNG (max 65535)")?)?;
+    encoder.set_frame_delay(
+        1,
+        u16::try_from(args.fps).context("--fps is too large for APNG (max 65535)")?,
+    )?;
     let mut writer = encoder.write_header()?;
     let dt = 1.0 / f64::from(args.fps);
     for _ in 0..frames {
@@ -97,9 +122,19 @@ pub fn run(out: &Output, args: Args) -> Result<ExitCode> {
     }
     writer.finish()?;
 
-    let rendered = Rendered { out: args.out, frames, width: scene.image.width, height: scene.image.height };
+    let rendered = Rendered {
+        out: args.out,
+        frames,
+        width: scene.image.width,
+        height: scene.image.height,
+    };
     out.emit(&rendered, || {
-        format!("wrote {} ({frames} frames, {}x{})", rendered.out.display(), rendered.width, rendered.height)
+        format!(
+            "wrote {} ({frames} frames, {}x{})",
+            rendered.out.display(),
+            rendered.width,
+            rendered.height
+        )
     });
     Ok(ExitCode::SUCCESS)
 }

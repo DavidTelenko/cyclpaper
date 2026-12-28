@@ -101,8 +101,7 @@ pub fn send_with_timeout(
     let _ = stream.set_write_timeout(Some(timeout));
 
     let env = RequestEnvelope::new(request);
-    let mut payload =
-        serde_json::to_string(&env).map_err(|e| IpcError::Protocol(e.to_string()))?;
+    let mut payload = serde_json::to_string(&env).map_err(|e| IpcError::Protocol(e.to_string()))?;
     payload.push('\n');
     stream
         .write_all(payload.as_bytes())

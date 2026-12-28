@@ -113,7 +113,12 @@ impl UiLayout {
             let btn_w = 26;
             let prev = Rect::new(inner_x, y, btn_w, row_h);
             let next = Rect::new(inner_x + inner_w - btn_w, y, btn_w, row_h);
-            let label = Rect::new(inner_x + btn_w + 4, y, (inner_w - 2 * btn_w - 8).max(10), row_h);
+            let label = Rect::new(
+                inner_x + btn_w + 4,
+                y,
+                (inner_w - 2 * btn_w - 8).max(10),
+                row_h,
+            );
             y += row_h + pad;
             (Some(prev), Some(next), Some(label))
         } else {
@@ -138,7 +143,13 @@ impl UiLayout {
         }
     }
 
-    pub fn hit_test(&self, px: i32, py: i32, show_cog: bool, panel_open: bool) -> Option<HitTarget> {
+    pub fn hit_test(
+        &self,
+        px: i32,
+        py: i32,
+        show_cog: bool,
+        panel_open: bool,
+    ) -> Option<HitTarget> {
         if show_cog && self.cog.contains(px, py) {
             return Some(HitTarget::Cogwheel);
         }
@@ -245,7 +256,14 @@ pub fn draw_overlay(buf: &mut [u32], dw: usize, dh: usize, state: &UiState<'_>) 
         "CYCLE BLEND",
         text_color,
     );
-    draw_toggle(buf, dw, dh, layout.cycle_blend, state.cycle_blend, hovered(layout.cycle_blend));
+    draw_toggle(
+        buf,
+        dw,
+        dh,
+        layout.cycle_blend,
+        state.cycle_blend,
+        hovered(layout.cycle_blend),
+    );
 
     // Variant Blend toggle row.
     if let Some(r) = layout.variant_blend {
@@ -263,7 +281,11 @@ pub fn draw_overlay(buf: &mut [u32], dw: usize, dh: usize, state: &UiState<'_>) 
 
     // Time of Day slider.
     if let (Some(live_r), Some(slider_r)) = (layout.time_live, layout.time_slider) {
-        let clock_text = format!("TIME  {:02}:{:02}", state.clock.seconds() / 3600, state.clock.seconds() / 60 % 60);
+        let clock_text = format!(
+            "TIME  {:02}:{:02}",
+            state.clock.seconds() / 3600,
+            state.clock.seconds() / 60 % 60
+        );
         draw_text(buf, dw, dh, label_x, live_r.y + 6, &clock_text, text_color);
         let live_bg = if state.live_clock {
             [38, 130, 95, 225]
@@ -315,7 +337,14 @@ pub fn draw_overlay(buf: &mut [u32], dw: usize, dh: usize, state: &UiState<'_>) 
         } else {
             [220, 232, 250, 255]
         };
-        fill_rounded_rect(buf, dw, dh, Rect::new(thumb_x, thumb_y, 10, 12), 4, thumb_col);
+        fill_rounded_rect(
+            buf,
+            dw,
+            dh,
+            Rect::new(thumb_x, thumb_y, 10, 12),
+            4,
+            thumb_col,
+        );
     }
 
     // Variant switcher row.
@@ -458,7 +487,15 @@ fn draw_text_centered(buf: &mut [u32], dw: usize, dh: usize, r: Rect, text: &str
     draw_text(buf, dw, dh, x, y, text, color);
 }
 
-fn draw_text(buf: &mut [u32], dw: usize, dh: usize, mut x: i32, y: i32, text: &str, color: [u8; 4]) {
+fn draw_text(
+    buf: &mut [u32],
+    dw: usize,
+    dh: usize,
+    mut x: i32,
+    y: i32,
+    text: &str,
+    color: [u8; 4],
+) {
     for ch in text.chars() {
         let glyph = glyph_5x7(ch.to_ascii_uppercase());
         for (row, bits) in glyph.iter().enumerate() {
@@ -534,7 +571,12 @@ mod tests {
             Some(HitTarget::Cogwheel)
         );
         assert_eq!(
-            layout.hit_test(layout.play_pause.x + 5, layout.play_pause.y + 5, true, false),
+            layout.hit_test(
+                layout.play_pause.x + 5,
+                layout.play_pause.y + 5,
+                true,
+                false
+            ),
             None
         );
         assert_eq!(
@@ -543,7 +585,10 @@ mod tests {
         );
         let slider = layout.time_slider.unwrap();
         assert_eq!(layout.slider_time(slider.x).unwrap().seconds(), 0);
-        let mid = layout.slider_time(slider.x + slider.w / 2).unwrap().seconds();
+        let mid = layout
+            .slider_time(slider.x + slider.w / 2)
+            .unwrap()
+            .seconds();
         assert!((mid as i32 - 12 * 3600).abs() <= 120, "mid={mid}");
         assert_eq!(
             layout.slider_time(slider.x + slider.w).unwrap().seconds(),

@@ -16,7 +16,9 @@ pub fn blit_cover_argb32(
         return;
     }
     let expected_src = (src_w as usize).saturating_mul(src_h as usize);
-    let expected_dst = (dst_w as usize).saturating_mul(dst_h as usize).saturating_mul(4);
+    let expected_dst = (dst_w as usize)
+        .saturating_mul(dst_h as usize)
+        .saturating_mul(4);
     if src.len() < expected_src || dst.len() < expected_dst {
         return;
     }

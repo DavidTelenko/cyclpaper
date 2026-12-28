@@ -12,7 +12,10 @@ use anyhow::{Result, bail};
 /// Refuses to clobber `path` unless `overwrite` is set.
 pub fn check_overwrite(path: &Path, overwrite: bool) -> Result<()> {
     if path.exists() && !overwrite {
-        bail!("{} already exists (pass --overwrite to replace it)", path.display());
+        bail!(
+            "{} already exists (pass --overwrite to replace it)",
+            path.display()
+        );
     }
     Ok(())
 }

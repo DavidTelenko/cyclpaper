@@ -336,7 +336,10 @@ impl LayerShellHandler for WaylandHost {
         out.frame_pending = false;
         out.dirty = true;
         if self.verbose {
-            eprintln!("debug: configured layer surface {}x{}", out.width, out.height);
+            eprintln!(
+                "debug: configured layer surface {}x{}",
+                out.width, out.height
+            );
         }
     }
 }
@@ -440,12 +443,7 @@ pub fn run(cfg: DaemonConfig, verbose: bool, quiet: bool) -> Result<()> {
     // Create surfaces for any outputs already advertised during registry init.
     let existing: Vec<_> = host.output_state.outputs().collect();
     for output in existing {
-        let wp = OutputWallpaper::new(
-            output,
-            &host.compositor_state,
-            &host.layer_shell,
-            &host.qh,
-        );
+        let wp = OutputWallpaper::new(output, &host.compositor_state, &host.layer_shell, &host.qh);
         host.outputs.push(wp);
     }
 

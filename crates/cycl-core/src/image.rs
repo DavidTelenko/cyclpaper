@@ -158,7 +158,11 @@ impl IndexedImage {
             enc.set_color(ColorType::Indexed);
             enc.set_depth(BitDepth::Eight);
             enc.set_compression(png::Compression::High);
-            let plte: Vec<u8> = self.palette.iter().flat_map(|c| [c[0], c[1], c[2]]).collect();
+            let plte: Vec<u8> = self
+                .palette
+                .iter()
+                .flat_map(|c| [c[0], c[1], c[2]])
+                .collect();
             enc.set_palette(plte);
             if let Some(last) = self.palette.iter().rposition(|c| c[3] != u8::MAX) {
                 let trns: Vec<u8> = self.palette[..=last].iter().map(|c| c[3]).collect();
@@ -186,7 +190,12 @@ mod tests {
     use super::*;
 
     fn sample() -> IndexedImage {
-        let palette = vec![[0, 0, 0, 255], [255, 0, 0, 128], [0, 255, 0, 255], [0, 0, 255, 255]];
+        let palette = vec![
+            [0, 0, 0, 255],
+            [255, 0, 0, 128],
+            [0, 255, 0, 255],
+            [0, 0, 255, 255],
+        ];
         let pixels = (0..12).map(|i| (i % 4) as u8).collect();
         IndexedImage::new(4, 3, palette, pixels).unwrap()
     }

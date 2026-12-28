@@ -65,7 +65,10 @@ pub fn resolve_continuous(
             t: 0.0,
         });
     }
-    let active = entries.iter().rposition(|(t, _)| *t <= now).unwrap_or(n - 1);
+    let active = entries
+        .iter()
+        .rposition(|(t, _)| *t <= now)
+        .unwrap_or(n - 1);
     let next = (active + 1) % n;
     let (since, from) = entries[active];
     let (next_time, to) = entries[next];
@@ -97,7 +100,10 @@ pub fn resolve(clock: &BTreeMap<String, ClockTime>, now: ClockTime) -> Option<Re
     if n == 0 {
         return None;
     }
-    let active = entries.iter().rposition(|(t, _)| *t <= now).unwrap_or(n - 1);
+    let active = entries
+        .iter()
+        .rposition(|(t, _)| *t <= now)
+        .unwrap_or(n - 1);
     let (since, variant) = entries[active];
     let (_, previous) = entries[(active + n - 1) % n];
     let (next_boundary, next_variant) = entries[(active + 1) % n];
@@ -109,7 +115,11 @@ pub fn resolve(clock: &BTreeMap<String, ClockTime>, now: ClockTime) -> Option<Re
         elapsed_secs: since.seconds_until(now),
         next_variant: next_variant.to_owned(),
         next_boundary,
-        secs_until_next: if until == 0 { ClockTime::SECONDS_PER_DAY } else { until },
+        secs_until_next: if until == 0 {
+            ClockTime::SECONDS_PER_DAY
+        } else {
+            until
+        },
     })
 }
 
@@ -122,10 +132,15 @@ mod tests {
     }
 
     fn clock() -> BTreeMap<String, ClockTime> {
-        [("dawn", "06:00"), ("day", "09:00"), ("dusk", "17:30"), ("night", "21:00")]
-            .into_iter()
-            .map(|(n, s)| (n.to_owned(), t(s)))
-            .collect()
+        [
+            ("dawn", "06:00"),
+            ("day", "09:00"),
+            ("dusk", "17:30"),
+            ("night", "21:00"),
+        ]
+        .into_iter()
+        .map(|(n, s)| (n.to_owned(), t(s)))
+        .collect()
     }
 
     #[test]
@@ -143,7 +158,10 @@ mod tests {
         assert_eq!(p.variant, "night");
         assert_eq!(p.since, t("21:00"));
         assert_eq!(p.elapsed_secs, 5 * 3600);
-        assert_eq!((p.next_variant.as_str(), p.secs_until_next), ("dawn", 4 * 3600));
+        assert_eq!(
+            (p.next_variant.as_str(), p.secs_until_next),
+            ("dawn", 4 * 3600)
+        );
     }
 
     #[test]

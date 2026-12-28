@@ -187,7 +187,11 @@ impl Animator {
     pub fn seek_ms(&mut self, t_ms: f64) {
         for c in &mut self.cycles {
             let rate = c.rate_hz * self.speed;
-            c.steps = if rate == 0.0 { 0.0 } else { t_ms / (1000.0 / rate) };
+            c.steps = if rate == 0.0 {
+                0.0
+            } else {
+                t_ms / (1000.0 / rate)
+            };
         }
     }
 
@@ -350,7 +354,11 @@ mod tests {
     #[test]
     fn blend_fades_towards_predecessor() {
         let pal: Vec<Rgba> = vec![[0, 0, 0, 255], [100, 0, 0, 255], [200, 0, 0, 255]];
-        let mut a = Animator::new(&pal, &[cycle(0, 2, 1.0, CycleMode::Forward)], BlendMode::Blend);
+        let mut a = Animator::new(
+            &pal,
+            &[cycle(0, 2, 1.0, CycleMode::Forward)],
+            BlendMode::Blend,
+        );
         a.seek_ms(250.0);
         // slot i fades 25% towards slot i-1 (wrapping): 0→200, 100→0, 200→100.
         assert_eq!(reds(&a.palette()[..3]), vec![50, 75, 175]);

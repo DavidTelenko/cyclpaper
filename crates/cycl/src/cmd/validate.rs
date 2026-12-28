@@ -19,12 +19,20 @@ pub struct Args {
 }
 
 pub fn run(out: &Output, args: Args) -> Result<ExitCode> {
-    let report = validate(&args.path, Options { check_images: args.check_images });
+    let report = validate(
+        &args.path,
+        Options {
+            check_images: args.check_images,
+        },
+    );
     let passed = report.passed(args.strict);
     out.emit(&report, || {
         let mut text = String::new();
         for issue in &report.issues {
-            text += &format!("{:?}: {}: {}\n", issue.severity, issue.location, issue.message);
+            text += &format!(
+                "{:?}: {}: {}\n",
+                issue.severity, issue.location, issue.message
+            );
         }
         let verdict = if passed { "ok" } else { "FAILED" };
         text + &format!(
@@ -34,5 +42,9 @@ pub fn run(out: &Output, args: Args) -> Result<ExitCode> {
             report.warnings()
         )
     });
-    Ok(if passed { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+    Ok(if passed {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
 }

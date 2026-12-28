@@ -12,7 +12,9 @@ use cycl_core::pack::{
     Curve, DEFAULT_VARIANTS_DIR, PackManifest, ScheduleHints, Transitions, VariantEntry,
 };
 use cycl_core::render::PixelFormat;
-use cycl_ipc::{DaemonConfig, DaemonEngine, IpcListener, OverrideState, StatusSnapshot, WallpaperHost};
+use cycl_ipc::{
+    DaemonConfig, DaemonEngine, IpcListener, OverrideState, StatusSnapshot, WallpaperHost,
+};
 
 fn bin() -> Command {
     Command::new(env!("CARGO_BIN_EXE_cyclpaper"))
@@ -122,7 +124,15 @@ fn full_ipc_lifecycle_over_unix_socket() {
     let pack_str = pack_dir.to_str().unwrap();
     let st: StatusSnapshot = serde_json::from_value(run_json(
         &sock,
-        &["apply", pack_str, "--variant", "night", "--sticky", "--transition", "0s"],
+        &[
+            "apply",
+            pack_str,
+            "--variant",
+            "night",
+            "--sticky",
+            "--transition",
+            "0s",
+        ],
     ))
     .unwrap();
     assert_eq!(st.variant.as_deref(), Some("night"));
@@ -134,14 +144,25 @@ fn full_ipc_lifecycle_over_unix_socket() {
     assert_eq!(st.variant.as_deref(), Some("night"));
 
     // 4. Dry-run clock resolution works locally without mutating daemon.
-    let plan = run_json(&sock, &["clock", "--pack", pack_str, "--at", "21:30", "--dry-run"]);
+    let plan = run_json(
+        &sock,
+        &["clock", "--pack", pack_str, "--at", "21:30", "--dry-run"],
+    );
     assert_eq!(plan["variant"], "night");
     assert_eq!(plan["next_variant"], "dawn");
 
     // 5. Apply with TTL override.
     let st: StatusSnapshot = serde_json::from_value(run_json(
         &sock,
-        &["apply", "--variant", "dawn", "--for", "10s", "--transition", "0s"],
+        &[
+            "apply",
+            "--variant",
+            "dawn",
+            "--for",
+            "10s",
+            "--transition",
+            "0s",
+        ],
     ))
     .unwrap();
     assert_eq!(st.variant.as_deref(), Some("dawn"));
@@ -150,7 +171,9 @@ fn full_ipc_lifecycle_over_unix_socket() {
     // 6. Set explicit phase, speed, blend, and pause.
     let st: StatusSnapshot = serde_json::from_value(run_json(
         &sock,
-        &["set", "--phase", "0.5", "--speed", "2.0", "--blend", "blend", "--pause"],
+        &[
+            "set", "--phase", "0.5", "--speed", "2.0", "--blend", "blend", "--pause",
+        ],
     ))
     .unwrap();
     assert_eq!(st.override_state, OverrideState::ManualSet);
@@ -159,8 +182,7 @@ fn full_ipc_lifecycle_over_unix_socket() {
     assert!((st.phase - 0.5).abs() < 1e-6);
 
     // 7. Hot reload preserves phase and speed.
-    let st: StatusSnapshot =
-        serde_json::from_value(run_json(&sock, &["reload", "--hot"])).unwrap();
+    let st: StatusSnapshot = serde_json::from_value(run_json(&sock, &["reload", "--hot"])).unwrap();
     assert!((st.phase - 0.5).abs() < 1e-6);
     assert_eq!(st.speed, 2.0);
 
@@ -186,14 +208,24 @@ fn cli_validation_and_error_cases() {
 
     // `clock --watch` below safe floor fails.
     let out = bin()
-        .args(["--socket", missing_sock.to_str().unwrap(), "clock", "--watch", "100"])
+        .args([
+            "--socket",
+            missing_sock.to_str().unwrap(),
+            "clock",
+            "--watch",
+            "100",
+        ])
         .output()
         .unwrap();
     assert!(!out.status.success());
 
     // Missing explicit `--config` fails.
     let out = bin()
-        .args(["--config", tmp.path().join("nope.json").to_str().unwrap(), "status"])
+        .args([
+            "--config",
+            tmp.path().join("nope.json").to_str().unwrap(),
+            "status",
+        ])
         .output()
         .unwrap();
     assert!(!out.status.success());
@@ -269,7 +301,14 @@ printf 'args=%s json=%s sock=%s\n' "$*" "$CYCLPAPER_JSON" "$CYCLPAPER_SOCKET"
     let invoke_active = bin()
         .env("CYCLPAPER_PLUGIN_PATH", tmp.path())
         .env("MOCKDE_ACTIVE", "1")
-        .args(["--json", "--socket", "/tmp/custom.sock", "mockde", "hello", "--flag"])
+        .args([
+            "--json",
+            "--socket",
+            "/tmp/custom.sock",
+            "mockde",
+            "hello",
+            "--flag",
+        ])
         .output()
         .unwrap();
     assert!(invoke_active.status.success());

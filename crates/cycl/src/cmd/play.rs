@@ -61,9 +61,9 @@ fn local_clock_now() -> ClockTime {
     {
         return t;
     }
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| (d.as_secs() % u64::from(ClockTime::SECONDS_PER_DAY)) as u32);
+    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| {
+        (d.as_secs() % u64::from(ClockTime::SECONDS_PER_DAY)) as u32
+    });
     ClockTime::from_seconds(secs)
 }
 
@@ -353,7 +353,10 @@ impl ApplicationHandler for App {
 
 pub fn run(out: &Output, args: Args) -> Result<ExitCode> {
     ensure!(args.fps_cap > 0, "--fps-cap must be positive");
-    ensure!(args.speed.is_finite() && args.speed > 0.0, "--speed must be positive");
+    ensure!(
+        args.speed.is_finite() && args.speed > 0.0,
+        "--speed must be positive"
+    );
     let bundle = Bundle::load(&args.path)?;
     // Both Cycle Blend (BlendShift) and Variant Blend are enabled by default.
     let cycle_blend = args.blend.map(Into::into).unwrap_or(BlendMode::Blend);

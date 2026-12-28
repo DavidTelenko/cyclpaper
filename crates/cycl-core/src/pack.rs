@@ -254,7 +254,10 @@ mod tests {
         let p = PackManifest::parse("pack.json", EXAMPLE).unwrap();
         assert_eq!(p.variants.len(), 4);
         assert_eq!(p.variants["day"].manifest, "manifest.json");
-        assert_eq!(p.schedule_hints.clock["dusk"].seconds(), 17 * 3600 + 30 * 60);
+        assert_eq!(
+            p.schedule_hints.clock["dusk"].seconds(),
+            17 * 3600 + 30 * 60
+        );
         assert_eq!(p.transitions.curve, Curve::Smoothstep);
         let back = PackManifest::parse("pack.json", p.to_json().as_bytes()).unwrap();
         assert_eq!(back, p);

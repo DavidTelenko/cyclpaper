@@ -72,11 +72,13 @@ impl Report {
     }
 
     fn error(&mut self, location: impl Into<String>, message: impl ToString) {
-        self.issues.push(Issue::new(Severity::Error, location, message));
+        self.issues
+            .push(Issue::new(Severity::Error, location, message));
     }
 
     fn warn(&mut self, location: impl Into<String>, message: impl ToString) {
-        self.issues.push(Issue::new(Severity::Warning, location, message));
+        self.issues
+            .push(Issue::new(Severity::Warning, location, message));
     }
 }
 
@@ -86,37 +88,67 @@ pub fn check_cycles(manifest: &CycleManifest, palette_len: usize) -> Vec<Issue> 
     let mut issues = Vec::new();
     let mut push = |s, loc: String, msg: String| issues.push(Issue::new(s, loc, msg));
     if manifest.fps_hint == 0 {
-        push(Severity::Error, "fps_hint".into(), "fps_hint must be > 0".into());
+        push(
+            Severity::Error,
+            "fps_hint".into(),
+            "fps_hint must be > 0".into(),
+        );
     }
     let mut names = HashSet::new();
     for (i, c) in manifest.cycles.iter().enumerate() {
         let loc = format!("cycles[{i}] ({})", c.label(i));
         if c.start > c.end {
-            push(Severity::Error, loc.clone(), format!("start {} > end {}", c.start, c.end));
+            push(
+                Severity::Error,
+                loc.clone(),
+                format!("start {} > end {}", c.start, c.end),
+            );
         }
         if usize::from(c.end) >= palette_len {
             push(
                 Severity::Error,
                 loc.clone(),
-                format!("end {} out of bounds for a {palette_len}-color palette", c.end),
+                format!(
+                    "end {} out of bounds for a {palette_len}-color palette",
+                    c.end
+                ),
             );
         }
         if !c.rate_hz.is_finite() || c.rate_hz < 0.0 {
-            push(Severity::Error, loc.clone(), format!("rate_hz must be a finite number >= 0, got {}", c.rate_hz));
+            push(
+                Severity::Error,
+                loc.clone(),
+                format!("rate_hz must be a finite number >= 0, got {}", c.rate_hz),
+            );
         } else if c.rate_hz == 0.0 {
-            push(Severity::Warning, loc.clone(), "rate_hz is 0; cycle is inactive".into());
+            push(
+                Severity::Warning,
+                loc.clone(),
+                "rate_hz is 0; cycle is inactive".into(),
+            );
         }
         if let Some(n) = &c.name
             && !names.insert(n.as_str())
         {
-            push(Severity::Warning, loc.clone(), format!("duplicate cycle name `{n}`"));
+            push(
+                Severity::Warning,
+                loc.clone(),
+                format!("duplicate cycle name `{n}`"),
+            );
         }
         for (j, o) in manifest.cycles.iter().enumerate().take(i) {
             if c.start <= o.end && o.start <= c.end && c.rate_hz != 0.0 && o.rate_hz != 0.0 {
                 push(
                     Severity::Warning,
                     loc.clone(),
-                    format!("range {}..={} overlaps cycles[{j}] ({}) {}..={}", c.start, c.end, o.label(j), o.start, o.end),
+                    format!(
+                        "range {}..={} overlaps cycles[{j}] ({}) {}..={}",
+                        c.start,
+                        c.end,
+                        o.label(j),
+                        o.start,
+                        o.end
+                    ),
                 );
             }
         }
@@ -130,14 +162,25 @@ fn check_pixels(report: &mut Report, loc: &str, manifest: &CycleManifest, image:
     if let Some(bad) = used[image.palette.len()..].iter().position(|&u| u) {
         report.error(
             loc,
-            format!("pixel index {} exceeds the {}-color palette", bad + image.palette.len(), image.palette.len()),
+            format!(
+                "pixel index {} exceeds the {}-color palette",
+                bad + image.palette.len(),
+                image.palette.len()
+            ),
         );
     }
     for (i, c) in manifest.cycles.iter().enumerate() {
-        if c.start <= c.end && !used[usize::from(c.start)..=usize::from(c.end)].iter().any(|&u| u) {
+        if c.start <= c.end
+            && !used[usize::from(c.start)..=usize::from(c.end)]
+                .iter()
+                .any(|&u| u)
+        {
             report.warn(
                 format!("{loc}: cycles[{i}] ({})", c.label(i)),
-                format!("unused span: no pixel references indices {}..={}", c.start, c.end),
+                format!(
+                    "unused span: no pixel references indices {}..={}",
+                    c.start, c.end
+                ),
             );
         }
     }
@@ -208,7 +251,10 @@ fn validate_scene(
         if pal.is_empty() || pal.len() > MAX_COLORS {
             report.error(
                 format!("{loc}: palette"),
-                format!("palette override must have 1..={MAX_COLORS} colors, got {}", pal.len()),
+                format!(
+                    "palette override must have 1..={MAX_COLORS} colors, got {}",
+                    pal.len()
+                ),
             );
             return Some(dims);
         }
@@ -243,7 +289,13 @@ fn validate_pack(report: &mut Report, root: &Root, file: &str, opts: Options) {
         report.error(&loc, "pack defines no variants");
     }
     if !pack.variants.contains_key(&pack.default_variant) {
-        report.error(&loc, format!("default_variant `{}` is not a defined variant", pack.default_variant));
+        report.error(
+            &loc,
+            format!(
+                "default_variant `{}` is not a defined variant",
+                pack.default_variant
+            ),
+        );
     }
     if let Err(e) = normalize_rel(&pack.variants_dir) {
         report.error(format!("{loc}: variants_dir"), e);
@@ -291,10 +343,16 @@ fn validate_pack(report: &mut Report, root: &Root, file: &str, opts: Options) {
     let mut times = BTreeMap::new();
     for (name, time) in &pack.schedule_hints.clock {
         if !pack.variants.contains_key(name) {
-            report.error(format!("{loc}: schedule_hints.clock"), format!("target `{name}` is not a defined variant"));
+            report.error(
+                format!("{loc}: schedule_hints.clock"),
+                format!("target `{name}` is not a defined variant"),
+            );
         }
         if let Some(prev) = times.insert(*time, name) {
-            report.warn(format!("{loc}: schedule_hints.clock"), format!("`{name}` and `{prev}` both start at {time}"));
+            report.warn(
+                format!("{loc}: schedule_hints.clock"),
+                format!("`{name}` and `{prev}` both start at {time}"),
+            );
         }
     }
     let mut dims: Vec<(&str, (u32, u32))> = Vec::new();
@@ -310,7 +368,9 @@ fn validate_pack(report: &mut Report, root: &Root, file: &str, opts: Options) {
         }
         match variant_source(root, &pack, name) {
             Ok(src) => {
-                if let Some(d) = validate_scene(report, &src.root, &src.manifest, opts, shared.as_ref()) {
+                if let Some(d) =
+                    validate_scene(report, &src.root, &src.manifest, opts, shared.as_ref())
+                {
                     dims.push((name, d));
                 }
             }
@@ -324,7 +384,10 @@ fn validate_pack(report: &mut Report, root: &Root, file: &str, opts: Options) {
             if d != d0 {
                 report.error(
                     format!("{loc}: variants.{name}"),
-                    format!("image is {}x{} but `{first}` is {}x{}; variants must share dimensions", d.0, d.1, d0.0, d0.1),
+                    format!(
+                        "image is {}x{} but `{first}` is {}x{}; variants must share dimensions",
+                        d.0, d.1, d0.0, d0.1
+                    ),
                 );
             }
         }

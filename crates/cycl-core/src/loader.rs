@@ -230,7 +230,10 @@ impl Scene {
             if pal.is_empty() || pal.len() > MAX_COLORS {
                 return Err(Error::invalid(
                     &location,
-                    format!("palette override must have 1..={MAX_COLORS} colors, got {}", pal.len()),
+                    format!(
+                        "palette override must have 1..={MAX_COLORS} colors, got {}",
+                        pal.len()
+                    ),
                 ));
             }
             image.palette = pal.iter().map(|&[r, g, b]| [r, g, b, 255]).collect();

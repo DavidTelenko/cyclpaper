@@ -217,8 +217,7 @@ fn write_file(path: &Path, content: &str) -> Result<()> {
         fs::create_dir_all(parent)
             .with_context(|| format!("failed to create directory `{}`", parent.display()))?;
     }
-    fs::write(path, content)
-        .with_context(|| format!("failed to write `{}`", path.display()))
+    fs::write(path, content).with_context(|| format!("failed to write `{}`", path.display()))
 }
 
 fn stage_embedded_sources(root: &Path) -> Result<()> {
@@ -269,7 +268,11 @@ fn run_checked(cmd: &mut Command, label: &str) -> Result<()> {
     Ok(())
 }
 
-fn install_plasma_package(package_src: &Path, custom_dir: Option<&Path>, quiet: bool) -> Result<PathBuf> {
+fn install_plasma_package(
+    package_src: &Path,
+    custom_dir: Option<&Path>,
+    quiet: bool,
+) -> Result<PathBuf> {
     if let Some(dir) = custom_dir {
         let dest = dir.join(PACKAGE_ID);
         stage_plasma_package(&dest)?;
@@ -359,7 +362,10 @@ fn cmd_install(args: InstallArgs, json: bool, quiet: bool) -> Result<ExitCode> {
     };
 
     if !quiet && !json {
-        println!("==> Building Qt6/QML plugin against {}...", lib_path.display());
+        println!(
+            "==> Building Qt6/QML plugin against {}...",
+            lib_path.display()
+        );
     }
 
     let mut configure = Command::new("cmake");
@@ -425,11 +431,17 @@ fn cmd_install(args: InstallArgs, json: bool, quiet: bool) -> Result<ExitCode> {
     } else if !quiet {
         println!("\nInstalled Cycle Paper Plasma 6 wallpaper plugin.");
         if args.user {
-            println!("NOTE: Because you used --user, ensure Plasma sees your user QML import path by adding:");
+            println!(
+                "NOTE: Because you used --user, ensure Plasma sees your user QML import path by adding:"
+            );
             println!("  QML_IMPORT_PATH={}", qml_dir.display());
-            println!("to ~/.config/environment.d/cyclpaper.conf and restarting your Plasma session.");
+            println!(
+                "to ~/.config/environment.d/cyclpaper.conf and restarting your Plasma session."
+            );
         } else {
-            println!("Restart plasmashell (e.g. `systemctl --user restart plasma-plasmashell`) and select");
+            println!(
+                "Restart plasmashell (e.g. `systemctl --user restart plasma-plasmashell`) and select"
+            );
             println!("'Cycle Paper' under Desktop and Wallpaper settings.");
         }
     }

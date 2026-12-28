@@ -193,7 +193,12 @@ fn resolve_host_binary() -> PathBuf {
     PathBuf::from("cyclpaper-wayland")
 }
 
-fn run_daemon(global: &GlobalArgs, cfg: &Config, args: DaemonArgs, socket: &Path) -> Result<ExitCode> {
+fn run_daemon(
+    global: &GlobalArgs,
+    cfg: &Config,
+    args: DaemonArgs,
+    socket: &Path,
+) -> Result<ExitCode> {
     let host_bin = resolve_host_binary();
     global.debug(|| format!("spawning host `{}`", host_bin.display()));
 
@@ -267,9 +272,7 @@ fn run_daemon(global: &GlobalArgs, cfg: &Config, args: DaemonArgs, socket: &Path
 }
 
 fn run_apply(global: &GlobalArgs, socket: &Path, args: ApplyArgs) -> Result<ExitCode> {
-    let path = args
-        .path
-        .map(|p| std::fs::canonicalize(&p).unwrap_or(p));
+    let path = args.path.map(|p| std::fs::canonicalize(&p).unwrap_or(p));
     let req = Request::Apply(ApplyRequest {
         path,
         variant: args.variant,
@@ -323,20 +326,30 @@ fn run_clock(global: &GlobalArgs, socket: &Path, args: ClockArgs) -> Result<Exit
             Some(p) => p,
             None => {
                 let info = expect_ok(send(socket, Request::Status)?)?;
-                info.path.context("daemon has no active pack; pass --pack")?
+                info.path
+                    .context("daemon has no active pack; pass --pack")?
             }
         };
         let bundle = Bundle::load(&pack_path)?;
         let Bundle::Pack(pack) = bundle else {
-            bail!("`{}` is a single scene without schedule_hints.clock", pack_path.display());
+            bail!(
+                "`{}` is a single scene without schedule_hints.clock",
+                pack_path.display()
+            );
         };
         let now = explicit_time.unwrap_or_else(local_clock_now);
-        let plan = schedule::resolve(&pack.manifest.schedule_hints.clock, now)
-            .with_context(|| format!("pack `{}` has no schedule_hints.clock", pack.manifest.pack))?;
+        let plan =
+            schedule::resolve(&pack.manifest.schedule_hints.clock, now).with_context(|| {
+                format!("pack `{}` has no schedule_hints.clock", pack.manifest.pack)
+            })?;
         global.emit(&plan, || {
             format!(
                 "variant={} (since {}, next={} at {} in {}s)",
-                plan.variant, plan.since, plan.next_variant, plan.next_boundary, plan.secs_until_next
+                plan.variant,
+                plan.since,
+                plan.next_variant,
+                plan.next_boundary,
+                plan.secs_until_next
             )
         });
         return Ok(ExitCode::SUCCESS);
@@ -374,11 +387,16 @@ fn run_clock(global: &GlobalArgs, socket: &Path, args: ClockArgs) -> Result<Exit
         let canonical = std::fs::canonicalize(&pack_path).unwrap_or(pack_path);
         let bundle = Bundle::load(&canonical)?;
         let Bundle::Pack(pack) = bundle else {
-            bail!("`{}` is a single scene without schedule_hints.clock", canonical.display());
+            bail!(
+                "`{}` is a single scene without schedule_hints.clock",
+                canonical.display()
+            );
         };
         let now = explicit_time.unwrap_or_else(local_clock_now);
-        let plan = schedule::resolve(&pack.manifest.schedule_hints.clock, now)
-            .with_context(|| format!("pack `{}` has no schedule_hints.clock", pack.manifest.pack))?;
+        let plan =
+            schedule::resolve(&pack.manifest.schedule_hints.clock, now).with_context(|| {
+                format!("pack `{}` has no schedule_hints.clock", pack.manifest.pack)
+            })?;
         let info = expect_ok(send(
             socket,
             Request::Apply(ApplyRequest {
@@ -412,7 +430,10 @@ fn run_status(global: &GlobalArgs, socket: &Path) -> Result<ExitCode> {
 }
 
 fn run_reload(global: &GlobalArgs, socket: &Path, args: ReloadArgs) -> Result<ExitCode> {
-    let info = expect_ok(send(socket, Request::Reload(ReloadRequest { hot: args.hot }))?)?;
+    let info = expect_ok(send(
+        socket,
+        Request::Reload(ReloadRequest { hot: args.hot }),
+    )?)?;
     global.emit(&info, || format_status(&info));
     Ok(ExitCode::SUCCESS)
 }
@@ -496,14 +517,11 @@ fn main() -> ExitCode {
             .get_many::<OsString>("args")
             .map(|vals| vals.cloned().collect())
             .unwrap_or_default();
-        let socket = global
-            .socket
-            .clone()
-            .or_else(|| {
-                Config::load(global.config.as_deref())
-                    .ok()
-                    .and_then(|c| c.socket)
-            });
+        let socket = global.socket.clone().or_else(|| {
+            Config::load(global.config.as_deref())
+                .ok()
+                .and_then(|c| c.socket)
+        });
         return match plugin::exec_plugin(found, &global, socket.as_deref(), &args) {
             Ok(code) => code,
             Err(e) => {

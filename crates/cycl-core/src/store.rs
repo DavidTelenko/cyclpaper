@@ -152,8 +152,8 @@ impl MemStore {
             path: label.clone(),
             message,
         };
-        let mut zip =
-            zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| err(format!("not a ZIP archive: {e}")))?;
+        let mut zip = zip::ZipArchive::new(Cursor::new(bytes))
+            .map_err(|e| err(format!("not a ZIP archive: {e}")))?;
         let mut files = BTreeMap::new();
         let mut total = 0u64;
         for i in 0..zip.len() {
@@ -292,7 +292,16 @@ mod tests {
     #[test]
     fn normalizes_and_rejects() {
         assert_eq!(normalize_rel("./a//b/./c.png").unwrap(), "a/b/c.png");
-        for bad in ["", "/etc/passwd", "../x", "a/../../x", "C:/x", "a\\b", ".", "a/.."] {
+        for bad in [
+            "",
+            "/etc/passwd",
+            "../x",
+            "a/../../x",
+            "C:/x",
+            "a\\b",
+            ".",
+            "a/..",
+        ] {
             assert!(normalize_rel(bad).is_err(), "{bad:?} should be rejected");
         }
     }
@@ -309,12 +318,18 @@ mod tests {
 
     #[test]
     fn mem_store_reads_zip() {
-        let s = MemStore::from_zip("a.cycl", &zip_with(&["pack.json", "variants/day/scene.png"]))
-            .unwrap();
+        let s = MemStore::from_zip(
+            "a.cycl",
+            &zip_with(&["pack.json", "variants/day/scene.png"]),
+        )
+        .unwrap();
         assert!(s.is_file("pack.json"));
         assert!(s.is_dir("variants/day"));
         assert!(!s.is_dir("variants/da"));
-        assert_eq!(s.read("variants/day/scene.png").unwrap(), b"variants/day/scene.png");
+        assert_eq!(
+            s.read("variants/day/scene.png").unwrap(),
+            b"variants/day/scene.png"
+        );
         assert_eq!(s.display("x"), "a.cycl!/x");
         assert_eq!(s.list(""), vec!["pack.json"]);
         assert_eq!(s.list("variants/day"), vec!["scene.png"]);

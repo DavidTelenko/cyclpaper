@@ -326,7 +326,8 @@ impl DaemonEngine {
         let clock_now = req.time.unwrap_or_else(local_clock_now);
         if let Some(transition_ms) = req.transition_ms {
             if let Bundle::Pack(pack) = player.bundle()
-                && let Some(plan) = schedule::resolve(&pack.manifest.schedule_hints.clock, clock_now)
+                && let Some(plan) =
+                    schedule::resolve(&pack.manifest.schedule_hints.clock, clock_now)
             {
                 let target = plan.variant;
                 if player.current_variant() != Some(target.as_str()) {
@@ -623,9 +624,14 @@ mod tests {
 
     #[test]
     fn parses_clock_and_iso8601() {
-        assert_eq!(parse_clock_or_iso8601("17:30").unwrap().to_string(), "17:30");
         assert_eq!(
-            parse_clock_or_iso8601("2026-06-01T09:15:30").unwrap().to_string(),
+            parse_clock_or_iso8601("17:30").unwrap().to_string(),
+            "17:30"
+        );
+        assert_eq!(
+            parse_clock_or_iso8601("2026-06-01T09:15:30")
+                .unwrap()
+                .to_string(),
             "09:15:30"
         );
         assert!(parse_clock_or_iso8601("2026-06-01T12:00:00Z").is_ok());
