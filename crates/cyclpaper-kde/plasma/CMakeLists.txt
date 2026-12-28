@@ -6,6 +6,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Quick Qml)
+if(COMMAND qt_policy)
+    qt_policy(SET QTP0001 NEW)
+endif()
 
 # Locate the Rust cdylib built by `cargo build --release -p cyclpaper-kde`.
 set(CYCLPAPER_RUST_TARGET_DIR
@@ -34,9 +37,12 @@ if(NOT DEFINED KDE_INSTALL_QMLDIR)
     endif()
 endif()
 
+set(QML_BUILD_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/org/cyclpaper/kde")
+
 qt_add_qml_module(cyclpaper_kde_qml
     URI org.cyclpaper.kde
     VERSION 1.0
+    OUTPUT_DIRECTORY "${QML_BUILD_OUTPUT_DIR}"
     SOURCES
         src/cyclpaper_item.h
         src/cyclpaper_item.cpp
@@ -44,6 +50,7 @@ qt_add_qml_module(cyclpaper_kde_qml
 
 target_include_directories(cyclpaper_kde_qml PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
 )
 
 target_link_libraries(cyclpaper_kde_qml PRIVATE
@@ -63,6 +70,10 @@ set_target_properties(cyclpaper_kde_qml PROPERTIES
     INSTALL_RPATH "$ORIGIN"
     BUILD_WITH_INSTALL_RPATH OFF
 )
+set_target_properties(cyclpaper_kde_qmlplugin PROPERTIES
+    INSTALL_RPATH "$ORIGIN"
+    BUILD_WITH_INSTALL_RPATH OFF
+)
 
 set(QML_MODULE_INSTALL_DIR "${KDE_INSTALL_QMLDIR}/org/cyclpaper/kde")
 
@@ -72,8 +83,8 @@ install(TARGETS cyclpaper_kde_qml cyclpaper_kde_qmlplugin
 )
 
 install(FILES
-    "${CMAKE_CURRENT_BINARY_DIR}/qmldir"
-    "${CMAKE_CURRENT_BINARY_DIR}/cyclpaper_kde_qml.qmltypes"
+    "${QML_BUILD_OUTPUT_DIR}/qmldir"
+    "${QML_BUILD_OUTPUT_DIR}/cyclpaper_kde_qml.qmltypes"
     "${CYCLPAPER_KDE_LIB}"
     DESTINATION "${QML_MODULE_INSTALL_DIR}"
 )
