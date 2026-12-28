@@ -205,6 +205,9 @@ pub struct PackManifest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub default_variant: String,
+    /// Optional shared indexed PNG path relative to the pack root, inherited by variants without their own image.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
     /// Directory holding variant scenes, relative to the pack root.
     #[serde(default = "default_variants_dir")]
     pub variants_dir: String,

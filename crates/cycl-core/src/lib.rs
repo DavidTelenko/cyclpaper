@@ -11,6 +11,7 @@
 
 pub mod animator;
 pub mod archive;
+pub mod blend;
 pub mod error;
 pub mod image;
 mod json;

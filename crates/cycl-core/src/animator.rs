@@ -64,6 +64,23 @@ pub fn cycle_amount(steps: f64, size: usize, mode: CycleMode) -> f64 {
     }
 }
 
+/// Linearly interpolates two RGBA colors by `t` in `[0.0, 1.0]`.
+#[inline]
+pub fn lerp_rgba(src: Rgba, dst: Rgba, t: f32) -> Rgba {
+    if t <= 0.0 {
+        return src;
+    }
+    if t >= 1.0 {
+        return dst;
+    }
+    let mut out = src;
+    for (o, (&s, &d)) in out.iter_mut().zip(src.iter().zip(dst.iter())) {
+        let v = f32::from(s) + (f32::from(d) - f32::from(s)) * t;
+        *o = v.round().clamp(0.0, 255.0) as u8;
+    }
+    out
+}
+
 /// Fades `src` towards `dst` by `frame / 100`, flooring like canvascycle `fadeColor`.
 fn fade(src: Rgba, dst: Rgba, frame: i32) -> Rgba {
     let mut out = src;
@@ -226,6 +243,21 @@ impl Animator {
     /// Unmodified base palette (padded to 256).
     pub fn base_palette(&self) -> &[Rgba; MAX_COLORS] {
         &self.base
+    }
+
+    /// Replaces the base palette in place while preserving cycle accumulators.
+    pub fn set_base_palette(&mut self, palette: &[Rgba; MAX_COLORS]) {
+        self.base = *palette;
+    }
+
+    /// Sets the base palette to the linear blend of `from` and `to` at `t` in `[0, 1]`.
+    pub fn set_blended_base(&mut self, from: &[Rgba], to: &[Rgba], t: f32) {
+        let t = t.clamp(0.0, 1.0);
+        for i in 0..MAX_COLORS {
+            let a = from.get(i).copied().unwrap_or([0, 0, 0, u8::MAX]);
+            let b = to.get(i).copied().unwrap_or([0, 0, 0, u8::MAX]);
+            self.base[i] = lerp_rgba(a, b, t);
+        }
     }
 
     /// Computes the current palette.

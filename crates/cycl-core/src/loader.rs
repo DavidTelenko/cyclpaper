@@ -8,8 +8,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::animator::Animator;
-use crate::image::IndexedImage;
-use crate::manifest::{CycleManifest, DEFAULT_MANIFEST};
+use crate::image::{IndexedImage, MAX_COLORS};
+use crate::manifest::{CycleManifest, DEFAULT_IMAGE, DEFAULT_MANIFEST};
 use crate::pack::{PACK_FILE, PackManifest};
 use crate::store::{DirStore, MemStore, Root, normalize_rel};
 use crate::validate::{Severity, check_cycles};
@@ -115,7 +115,8 @@ pub fn locate(path: &Path) -> Result<Entry> {
         .to_owned();
     let root = Root::new(Arc::new(DirStore::new(parent)));
     let bytes = root.read(&file)?;
-    let kind = if file == PACK_FILE || crate::json::has_top_level_key(&display, &bytes, "variants")? {
+    let kind = if file == PACK_FILE || crate::json::has_top_level_key(&display, &bytes, "variants")?
+    {
         EntryKind::Pack
     } else {
         EntryKind::Scene
@@ -149,10 +150,12 @@ pub fn check_variant_name(name: &str) -> Result<()> {
 /// Resolves the directory (or nested archive) holding variant `name`.
 pub fn variant_source(pack_root: &Root, pack: &PackManifest, name: &str) -> Result<VariantSource> {
     check_variant_name(name)?;
-    let entry = pack
-        .variants
-        .get(name)
-        .ok_or_else(|| Error::invalid(pack_root.display(PACK_FILE), format!("unknown variant `{name}`")))?;
+    let entry = pack.variants.get(name).ok_or_else(|| {
+        Error::invalid(
+            pack_root.display(PACK_FILE),
+            format!("unknown variant `{name}`"),
+        )
+    })?;
     let dir = pack_root.sub(&pack.variants_dir)?;
     if dir.is_dir(name) {
         return Ok(VariantSource {
@@ -166,7 +169,10 @@ pub fn variant_source(pack_root: &Root, pack: &PackManifest, name: &str) -> Resu
         let label = dir.display(&archive);
         let root = open_archive(&label, &dir.read(&archive)?)?;
         if root.is_file(PACK_FILE) {
-            return Err(Error::invalid(label, "nested packs are not supported; variant archives must be mono-layer"));
+            return Err(Error::invalid(
+                label,
+                "nested packs are not supported; variant archives must be mono-layer",
+            ));
         }
         let manifest = if root.is_file(&entry.manifest) {
             entry.manifest.clone()
@@ -198,10 +204,48 @@ pub struct Scene {
 impl Scene {
     /// Loads a manifest and its image, rejecting out-of-bounds ranges.
     pub fn load(root: &Root, file: &str) -> Result<Self> {
+        Self::load_with_shared(root, file, None)
+    }
+
+    /// Loads a scene, falling back to `shared_image` when the variant omits its own default image.
+    pub(crate) fn load_with_shared(
+        root: &Root,
+        file: &str,
+        shared_image: Option<&IndexedImage>,
+    ) -> Result<Self> {
         let location = root.display(file);
         let manifest = CycleManifest::parse(&location, &root.read(file)?)?;
-        let image_path = root.display(&manifest.image);
-        let image = IndexedImage::decode(&image_path, &root.read(&manifest.image)?)?;
+        let mut image = if root.is_file(&manifest.image) {
+            let image_path = root.display(&manifest.image);
+            IndexedImage::decode(&image_path, &root.read(&manifest.image)?)?
+        } else if let Some(shared) = shared_image
+            && manifest.image == DEFAULT_IMAGE
+        {
+            shared.clone()
+        } else {
+            let image_path = root.display(&manifest.image);
+            IndexedImage::decode(&image_path, &root.read(&manifest.image)?)?
+        };
+        if let Some(pal) = &manifest.palette {
+            if pal.is_empty() || pal.len() > MAX_COLORS {
+                return Err(Error::invalid(
+                    &location,
+                    format!("palette override must have 1..={MAX_COLORS} colors, got {}", pal.len()),
+                ));
+            }
+            image.palette = pal.iter().map(|&[r, g, b]| [r, g, b, 255]).collect();
+            if let Some(&max) = image.pixels.iter().max()
+                && usize::from(max) >= image.palette.len()
+            {
+                return Err(Error::invalid(
+                    &location,
+                    format!(
+                        "pixel index {max} exceeds the {}-color palette override",
+                        image.palette.len()
+                    ),
+                ));
+            }
+        }
         if let Some(issue) = check_cycles(&manifest, image.palette.len())
             .into_iter()
             .find(|i| i.severity == Severity::Error)
@@ -240,15 +284,28 @@ impl Pack {
         if !manifest.variants.contains_key(&manifest.default_variant) {
             return Err(Error::invalid(
                 &location,
-                format!("default_variant `{}` is not a variant", manifest.default_variant),
+                format!(
+                    "default_variant `{}` is not a variant",
+                    manifest.default_variant
+                ),
             ));
         }
+        let shared_image = match &manifest.image {
+            Some(path) => {
+                let image_loc = root.display(path);
+                Some(IndexedImage::decode(&image_loc, &root.read(path)?)?)
+            }
+            None => None,
+        };
         let variants = manifest
             .variants
             .keys()
             .map(|name| {
                 let src = variant_source(root, &manifest, name)?;
-                Ok((name.clone(), Scene::load(&src.root, &src.manifest)?))
+                Ok((
+                    name.clone(),
+                    Scene::load_with_shared(&src.root, &src.manifest, shared_image.as_ref())?,
+                ))
             })
             .collect::<Result<_>>()?;
         Ok(Self {

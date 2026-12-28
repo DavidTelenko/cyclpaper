@@ -9,7 +9,7 @@ use std::io::{Cursor, Write};
 use std::path::Path;
 
 use crate::loader::{Bundle, EntryKind, locate, variant_source};
-use crate::manifest::{CycleManifest, DEFAULT_MANIFEST};
+use crate::manifest::{CycleManifest, DEFAULT_IMAGE, DEFAULT_MANIFEST};
 use crate::pack::{PACK_FILE, PackManifest};
 use crate::store::{Root, join};
 use crate::{Error, Result};
@@ -39,11 +39,20 @@ pub struct Built {
     pub bytes: Vec<u8>,
 }
 
-fn add_scene(files: &mut BTreeMap<String, Vec<u8>>, src: &Root, manifest_file: &str, target_dir: &str, target_manifest: &str) -> Result<()> {
+fn add_scene(
+    files: &mut BTreeMap<String, Vec<u8>>,
+    src: &Root,
+    manifest_file: &str,
+    target_dir: &str,
+    target_manifest: &str,
+    has_shared_image: bool,
+) -> Result<()> {
     let raw = src.read(manifest_file)?;
     let manifest = CycleManifest::parse(&src.display(manifest_file), &raw)?;
     files.insert(join(target_dir, target_manifest)?, raw);
-    files.insert(join(target_dir, &manifest.image)?, src.read(&manifest.image)?);
+    if src.is_file(&manifest.image) || !(has_shared_image && manifest.image == DEFAULT_IMAGE) {
+        files.insert(join(target_dir, &manifest.image)?, src.read(&manifest.image)?);
+    }
     Ok(())
 }
 
@@ -71,15 +80,25 @@ pub fn collect(dir: &Path, opts: BuildOptions) -> Result<(EntryKind, BTreeMap<St
     let root = &entry.root;
     let mut files = BTreeMap::new();
     match entry.kind {
-        EntryKind::Scene => add_scene(&mut files, root, &entry.file, "", DEFAULT_MANIFEST)?,
+        EntryKind::Scene => add_scene(&mut files, root, &entry.file, "", DEFAULT_MANIFEST, false)?,
         EntryKind::Pack => {
             let raw = root.read(&entry.file)?;
             let pack = PackManifest::parse(&root.display(&entry.file), &raw)?;
             files.insert(PACK_FILE.to_owned(), raw);
+            if let Some(shared) = &pack.image {
+                files.insert(join("", shared)?, root.read(shared)?);
+            }
             for (name, variant) in &pack.variants {
                 let src = variant_source(root, &pack, name)?;
                 let target = join(&pack.variants_dir, name)?;
-                add_scene(&mut files, &src.root, &src.manifest, &target, &variant.manifest)?;
+                add_scene(
+                    &mut files,
+                    &src.root,
+                    &src.manifest,
+                    &target,
+                    &variant.manifest,
+                    pack.image.is_some(),
+                )?;
             }
         }
     }

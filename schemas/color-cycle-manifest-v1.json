@@ -32,6 +32,24 @@
       "description": "Indexed PNG path relative to the manifest directory.",
       "type": "string"
     },
+    "palette": {
+      "description": "Optional RGB palette override (replaces the PNG's PLTE when present).",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "maxItems": 3,
+        "minItems": 3
+      }
+    },
     "title": {
       "type": [
         "string",

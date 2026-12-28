@@ -155,6 +155,9 @@ pub struct CycleManifest {
     /// Indexed PNG path relative to the manifest directory.
     #[serde(default = "default_image", skip_serializing_if = "is_default_image")]
     pub image: String,
+    /// Optional RGB palette override (replaces the PNG's PLTE when present).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub palette: Option<Vec<[u8; 3]>>,
     #[serde(default)]
     pub cycles: Vec<Cycle>,
 }
@@ -168,6 +171,7 @@ impl CycleManifest {
             blend_mode: BlendMode::Standard,
             fps_hint: DEFAULT_FPS_HINT,
             image: default_image(),
+            palette: None,
             cycles,
         }
     }

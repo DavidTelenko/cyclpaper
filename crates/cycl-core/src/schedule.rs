@@ -34,6 +34,61 @@ impl ResolvedPlan {
     }
 }
 
+/// Continuous interpolation between two adjacent clock stops at a given time of day.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ContinuousSample {
+    /// Variant active at or before `now` (wrapping across midnight).
+    pub from: String,
+    /// Variant active at or after `now` (wrapping across midnight).
+    pub to: String,
+    /// Linear blend factor in `[0.0, 1.0]` from `from` (0.0) to `to` (1.0).
+    pub t: f32,
+}
+
+/// Resolves the continuous pair `(from, to, t)` across a 24h clock schedule (like `worlds`).
+/// Returns `None` when `clock` is empty.
+pub fn resolve_continuous(
+    clock: &BTreeMap<String, ClockTime>,
+    now: ClockTime,
+) -> Option<ContinuousSample> {
+    let mut entries: Vec<(ClockTime, &str)> = clock.iter().map(|(n, t)| (*t, n.as_str())).collect();
+    entries.sort();
+    let n = entries.len();
+    if n == 0 {
+        return None;
+    }
+    if n == 1 {
+        let only = entries[0].1.to_owned();
+        return Some(ContinuousSample {
+            from: only.clone(),
+            to: only,
+            t: 0.0,
+        });
+    }
+    let active = entries.iter().rposition(|(t, _)| *t <= now).unwrap_or(n - 1);
+    let next = (active + 1) % n;
+    let (since, from) = entries[active];
+    let (next_time, to) = entries[next];
+    let elapsed = since.seconds_until(now);
+    if elapsed == 0 {
+        return Some(ContinuousSample {
+            from: from.to_owned(),
+            to: from.to_owned(),
+            t: 0.0,
+        });
+    }
+    let span = since.seconds_until(next_time);
+    let span = if span == 0 {
+        ClockTime::SECONDS_PER_DAY
+    } else {
+        span
+    };
+    Some(ContinuousSample {
+        from: from.to_owned(),
+        to: to.to_owned(),
+        t: (elapsed as f32 / span as f32).clamp(0.0, 1.0),
+    })
+}
 /// Resolves which variant of `clock` is active at `now`. `None` when there are no hints.
 pub fn resolve(clock: &BTreeMap<String, ClockTime>, now: ClockTime) -> Option<ResolvedPlan> {
     let mut entries: Vec<(ClockTime, &str)> = clock.iter().map(|(n, t)| (*t, n.as_str())).collect();
@@ -109,5 +164,21 @@ mod tests {
         let p = resolve(&one, t("08:00")).unwrap();
         assert_eq!(p.secs_until_next, 86_400);
         assert_eq!(p.transition_progress(4000), None);
+    }
+
+    #[test]
+    fn continuous_interpolates_and_wraps_midnight() {
+        assert!(resolve_continuous(&BTreeMap::new(), t("12:00")).is_none());
+        // Exact stop hits t=0 on that variant.
+        let s = resolve_continuous(&clock(), t("06:00")).unwrap();
+        assert_eq!((s.from.as_str(), s.to.as_str(), s.t), ("dawn", "dawn", 0.0));
+        // Midpoint between dawn (06:00) and day (09:00) is 07:30 -> t = 0.5.
+        let s = resolve_continuous(&clock(), t("07:30")).unwrap();
+        assert_eq!((s.from.as_str(), s.to.as_str()), ("dawn", "day"));
+        assert!((s.t - 0.5).abs() < 1e-6);
+        // Midnight wrap: night (21:00) to dawn (06:00) is 9h; 01:30 is 4.5h -> t = 0.5.
+        let s = resolve_continuous(&clock(), t("01:30")).unwrap();
+        assert_eq!((s.from.as_str(), s.to.as_str()), ("night", "dawn"));
+        assert!((s.t - 0.5).abs() < 1e-6);
     }
 }

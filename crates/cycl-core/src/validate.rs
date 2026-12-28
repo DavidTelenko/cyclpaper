@@ -8,9 +8,9 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use crate::image::{ImageHeader, IndexedImage};
+use crate::image::{ImageHeader, IndexedImage, MAX_COLORS};
 use crate::loader::{EntryKind, check_variant_name, locate, variant_source};
-use crate::manifest::CycleManifest;
+use crate::manifest::{CycleManifest, DEFAULT_IMAGE};
 use crate::pack::PackManifest;
 use crate::store::{Root, normalize_rel};
 
@@ -143,8 +143,20 @@ fn check_pixels(report: &mut Report, loc: &str, manifest: &CycleManifest, image:
     }
 }
 
+struct SharedImage {
+    dims: (u32, u32),
+    palette_len: usize,
+    image: Option<IndexedImage>,
+}
+
 /// Validates one scene; returns image dimensions when the image could be read.
-fn validate_scene(report: &mut Report, root: &Root, file: &str, opts: Options) -> Option<(u32, u32)> {
+fn validate_scene(
+    report: &mut Report,
+    root: &Root,
+    file: &str,
+    opts: Options,
+    shared: Option<&SharedImage>,
+) -> Option<(u32, u32)> {
     let loc = root.display(file);
     let manifest = match root.read(file).and_then(|b| CycleManifest::parse(&loc, &b)) {
         Ok(m) => m,
@@ -157,31 +169,54 @@ fn validate_scene(report: &mut Report, root: &Root, file: &str, opts: Options) -
         report.error(format!("{loc}: image"), e);
         return None;
     }
-    let image_loc = root.display(&manifest.image);
-    let bytes = match root.read(&manifest.image) {
-        Ok(b) => b,
-        Err(e) => {
-            report.error(format!("{loc}: image"), e);
-            return None;
-        }
-    };
-    let (dims, palette_len, image) = if opts.check_images {
-        match IndexedImage::decode(&image_loc, &bytes) {
-            Ok(img) => ((img.width, img.height), img.palette.len(), Some(img)),
+    let (dims, mut palette_len, mut image) = if root.is_file(&manifest.image) {
+        let image_loc = root.display(&manifest.image);
+        let bytes = match root.read(&manifest.image) {
+            Ok(b) => b,
             Err(e) => {
-                report.error(&image_loc, e);
+                report.error(format!("{loc}: image"), e);
                 return None;
             }
+        };
+        if opts.check_images {
+            match IndexedImage::decode(&image_loc, &bytes) {
+                Ok(img) => ((img.width, img.height), img.palette.len(), Some(img)),
+                Err(e) => {
+                    report.error(&image_loc, e);
+                    return None;
+                }
+            }
+        } else {
+            match ImageHeader::read(&image_loc, &bytes) {
+                Ok(h) => ((h.width, h.height), h.palette.len(), None),
+                Err(e) => {
+                    report.error(&image_loc, e);
+                    return None;
+                }
+            }
         }
+    } else if let Some(s) = shared
+        && manifest.image == DEFAULT_IMAGE
+    {
+        (s.dims, s.palette_len, s.image.clone())
     } else {
-        match ImageHeader::read(&image_loc, &bytes) {
-            Ok(h) => ((h.width, h.height), h.palette.len(), None),
-            Err(e) => {
-                report.error(&image_loc, e);
-                return None;
-            }
-        }
+        let err = root.read(&manifest.image).unwrap_err();
+        report.error(format!("{loc}: image"), err);
+        return None;
     };
+    if let Some(pal) = &manifest.palette {
+        if pal.is_empty() || pal.len() > MAX_COLORS {
+            report.error(
+                format!("{loc}: palette"),
+                format!("palette override must have 1..={MAX_COLORS} colors, got {}", pal.len()),
+            );
+            return Some(dims);
+        }
+        palette_len = pal.len();
+        if let Some(img) = &mut image {
+            img.palette = pal.iter().map(|&[r, g, b]| [r, g, b, 255]).collect();
+        }
+    }
     for issue in check_cycles(&manifest, palette_len) {
         report.issues.push(Issue {
             location: format!("{loc}: {}", issue.location),
@@ -214,6 +249,45 @@ fn validate_pack(report: &mut Report, root: &Root, file: &str, opts: Options) {
         report.error(format!("{loc}: variants_dir"), e);
         return;
     }
+    let shared = pack.image.as_deref().and_then(|path| {
+        if let Err(e) = normalize_rel(path) {
+            report.error(format!("{loc}: image"), e);
+            return None;
+        }
+        let image_loc = root.display(path);
+        let bytes = match root.read(path) {
+            Ok(b) => b,
+            Err(e) => {
+                report.error(format!("{loc}: image"), e);
+                return None;
+            }
+        };
+        if opts.check_images {
+            match IndexedImage::decode(&image_loc, &bytes) {
+                Ok(img) => Some(SharedImage {
+                    dims: (img.width, img.height),
+                    palette_len: img.palette.len(),
+                    image: Some(img),
+                }),
+                Err(e) => {
+                    report.error(&image_loc, e);
+                    None
+                }
+            }
+        } else {
+            match ImageHeader::read(&image_loc, &bytes) {
+                Ok(h) => Some(SharedImage {
+                    dims: (h.width, h.height),
+                    palette_len: h.palette.len(),
+                    image: None,
+                }),
+                Err(e) => {
+                    report.error(&image_loc, e);
+                    None
+                }
+            }
+        }
+    });
     let mut times = BTreeMap::new();
     for (name, time) in &pack.schedule_hints.clock {
         if !pack.variants.contains_key(name) {
@@ -236,7 +310,7 @@ fn validate_pack(report: &mut Report, root: &Root, file: &str, opts: Options) {
         }
         match variant_source(root, &pack, name) {
             Ok(src) => {
-                if let Some(d) = validate_scene(report, &src.root, &src.manifest, opts) {
+                if let Some(d) = validate_scene(report, &src.root, &src.manifest, opts, shared.as_ref()) {
                     dims.push((name, d));
                 }
             }
@@ -272,7 +346,7 @@ pub fn validate(path: &Path, opts: Options) -> Report {
             report.archived = entry.archived;
             match entry.kind {
                 EntryKind::Scene => {
-                    validate_scene(&mut report, &entry.root, &entry.file, opts);
+                    validate_scene(&mut report, &entry.root, &entry.file, opts, None);
                 }
                 EntryKind::Pack => validate_pack(&mut report, &entry.root, &entry.file, opts),
             }
