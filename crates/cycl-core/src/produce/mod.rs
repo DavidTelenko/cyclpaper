@@ -4,7 +4,10 @@
 //! indexed [`crate::IndexedImage`] + `version: 1` [`crate::CycleManifest`] with contiguous,
 //! non-overlapping palette ramps per active mask region.
 
+pub mod dither;
+pub mod mask;
 pub mod palette;
+pub mod prepass;
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -13,14 +16,16 @@ use std::str::FromStr;
 use serde::de::{self, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::image::MAX_COLORS;
-use crate::manifest::{BlendMode, CycleMode};
+use crate::image::{IndexedImage, MAX_COLORS, Rgba};
+use crate::manifest::{BlendMode, CycleManifest, CycleMode};
 use crate::{Error, Result};
 
+pub use mask::{MaskLabel, SnappedMask, resize_nearest_rgb, snap_mask};
 pub use palette::{
     AllocatedEffect, PaletteLayout, RGB_STATIC_DEFAULT, RampSample, allocate_layout, build_ramp,
     hue_degrees, luminance, quantize_rgb, weighted_rgb_dist_sq,
 };
+pub use prepass::apply_prepass;
 
 /// Default Euclidean RGB snapping distance for AI-generated masks.
 pub const DEFAULT_TOLERANCE: u16 = 48;
@@ -519,9 +524,317 @@ fn default_saturation() -> f32 {
     1.0
 }
 
+/// Runtime options passed to [`produce_scene`].
+#[derive(Debug, Clone, Default)]
+pub struct ProduceOptions {
+    pub title: Option<String>,
+    pub blend_mode: Option<BlendMode>,
+    pub strict: bool,
+}
+
+/// Complete result of a deterministic mask-guided image-to-color-cycle conversion.
+#[derive(Debug, Clone)]
+pub struct ProducedScene {
+    pub image: IndexedImage,
+    pub manifest: CycleManifest,
+    pub layout: PaletteLayout,
+    pub warnings: Vec<ProduceWarning>,
+    pub transparent_pixels: usize,
+    pub static_pixels: usize,
+    pub effect_pixels: Vec<(String, usize)>,
+}
+
+/// Converts aligned RGBA base pixels and RGB mask pixels into an indexed scene + `version: 1`
+/// manifest according to `config`.
+///
+/// Both `image_rgba` and `mask_rgb` must have exact length `width * height`. Callers that need
+/// to resize `mask_rgb` first must use nearest-neighbor sampling (see [`resize_nearest_rgb`]).
+pub fn produce_scene(
+    width: u32,
+    height: u32,
+    image_rgba: &[Rgba],
+    mask_rgb: &[[u8; 3]],
+    config: &ProduceConfig,
+    options: &ProduceOptions,
+) -> Result<ProducedScene> {
+    config.validate("<config>")?;
+    let expected = width as usize * height as usize;
+    if width == 0 || height == 0 {
+        return Err(Error::invalid(
+            "<image>",
+            format!("invalid dimensions {width}x{height}: width and height must be > 0"),
+        ));
+    }
+    if image_rgba.len() != expected {
+        return Err(Error::invalid(
+            "<image>",
+            format!(
+                "image buffer has {} pixels, expected {expected} ({width}x{height})",
+                image_rgba.len()
+            ),
+        ));
+    }
+    if mask_rgb.len() != expected {
+        return Err(Error::invalid(
+            "<mask>",
+            format!(
+                "mask buffer has {} pixels, expected {expected} ({width}x{height})",
+                mask_rgb.len()
+            ),
+        ));
+    }
+
+    // 1. Base image optional pre-pass.
+    let mut working = image_rgba.to_vec();
+    apply_prepass(width, height, &mut working, config.prepass);
+
+    // 2. Mask snapping + morphological border cleanup.
+    let snapped = snap_mask(width, height, mask_rgb, config);
+    let mut warnings = Vec::new();
+    if snapped.unmapped_count > 0 {
+        let top = snapped
+            .unmapped_samples
+            .iter()
+            .map(|(rgb, count)| format!("{} ({count} px)", MaskColor(*rgb)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let msg = format!(
+            "{} mask pixel(s) did not match any configured color within tolerance (top: {top})",
+            snapped.unmapped_count
+        );
+        if options.strict {
+            return Err(Error::invalid("<mask>", msg));
+        }
+        warnings.push(ProduceWarning::new("unmapped_mask_colors", msg));
+    }
+
+    // 3. Partition pixels into transparent, static, and per-effect sample lists.
+    let mut transparent_pixels = 0usize;
+    let mut static_rgb: Vec<[u8; 3]> = Vec::new();
+    let mut effect_samples: Vec<Vec<RampSample>> = vec![Vec::new(); config.effects.len()];
+    let w = width as usize;
+
+    for (i, (&px, &label)) in working.iter().zip(&snapped.labels).enumerate() {
+        if px[3] < 255 {
+            transparent_pixels += 1;
+            continue;
+        }
+        let rgb = [px[0], px[1], px[2]];
+        match label {
+            MaskLabel::Effect(e) => {
+                let x = (i % w) as u32;
+                let y = (i / w) as u32;
+                effect_samples[e].push(RampSample { x, y, rgb });
+            }
+            MaskLabel::Static | MaskLabel::Unmapped => {
+                static_rgb.push(rgb);
+            }
+        }
+    }
+
+    let active_effects: Vec<(usize, &EffectSpec)> = config
+        .effects
+        .iter()
+        .enumerate()
+        .filter(|(idx, _)| !effect_samples[*idx].is_empty())
+        .collect();
+
+    let has_transparent = transparent_pixels > 0;
+    let has_static = !static_rgb.is_empty();
+    let policy = PalettePolicy::from(&config.defaults);
+
+    // 4. Allocate partitioned CLUT layout.
+    let (mut layout, alloc_warnings) = allocate_layout(
+        has_transparent,
+        has_static,
+        policy,
+        &active_effects,
+        options.strict,
+    )?;
+    warnings.extend(alloc_warnings);
+
+    // 5. Quantize static slice and compact unused static slots so palette stays tight.
+    let static_colors = if has_static && layout.static_budget > 0 {
+        let mut q = quantize_rgb(&static_rgb, layout.static_budget);
+        if q.is_empty() {
+            q.push(RGB_STATIC_DEFAULT);
+        }
+        layout.compact_static(q.len());
+        q
+    } else {
+        Vec::new()
+    };
+
+    // 6. Assemble full palette: [optional transparent 0] + [static] + [per-effect ramps].
+    let mut palette: Vec<Rgba> = Vec::with_capacity(layout.total_slots().max(1));
+    if layout.transparent_index.is_some() {
+        palette.push([0, 0, 0, 0]);
+    }
+    for [r, g, b] in static_colors {
+        palette.push([r, g, b, 255]);
+    }
+    for eff in &layout.effects {
+        let ramp = build_ramp(
+            &effect_samples[eff.effect_index],
+            eff.slots(),
+            eff.ramp_sort,
+            eff.mode,
+        );
+        debug_assert_eq!(palette.len(), usize::from(eff.start));
+        palette.extend(ramp);
+        debug_assert_eq!(palette.len(), usize::from(eff.end) + 1);
+    }
+    if palette.is_empty() {
+        palette.push([0, 0, 0, 255]);
+    }
+
+    // 7. Map pixels strictly into their own partition with region-isolated dithering.
+    let pixels = dither::map_indices(
+        width,
+        height,
+        &working,
+        &snapped.labels,
+        &palette,
+        &layout,
+        config,
+    );
+    let image = IndexedImage::new(width, height, palette, pixels)?;
+
+    // 8. Build version: 1 CycleManifest.
+    let cycles = layout
+        .effects
+        .iter()
+        .map(AllocatedEffect::to_cycle)
+        .collect();
+    let mut manifest = CycleManifest::new(cycles);
+    manifest.title = options.title.clone();
+    manifest.blend_mode = options.blend_mode.unwrap_or(config.defaults.blend_mode);
+
+    let effect_pixels = layout
+        .effects
+        .iter()
+        .map(|eff| (eff.name.clone(), effect_samples[eff.effect_index].len()))
+        .collect();
+
+    Ok(ProducedScene {
+        image,
+        manifest,
+        layout,
+        warnings,
+        transparent_pixels,
+        static_pixels: static_rgb.len(),
+        effect_pixels,
+    })
+}
+
+/// Renders a visual RGBA debug strip showing all 256 `PLTE` swatch slots and `[start..=end]`
+/// bracket lanes for every animated cycle range.
+pub fn build_preview_ramp_rgba(scene: &ProducedScene) -> (u32, u32, Vec<u8>) {
+    let slot_w = 4usize;
+    let width = MAX_COLORS * slot_w; // 1024 px
+    let swatch_h = 44usize;
+    let lane_h = 14usize;
+    let lanes = scene.manifest.cycles.len().max(1);
+    let height = swatch_h + 6 + lanes * lane_h + 6;
+    let mut buf = vec![0u8; width * height * 4];
+
+    let mut set_px = |x: usize, y: usize, rgba: Rgba| {
+        if x < width && y < height {
+            let off = (y * width + x) * 4;
+            buf[off..off + 4].copy_from_slice(&rgba);
+        }
+    };
+
+    // Dark neutral canvas background.
+    for y in 0..height {
+        for x in 0..width {
+            set_px(x, y, [20, 22, 26, 255]);
+        }
+    }
+
+    // Top row: 256 palette slots (4x44 px each), with 16-slot tick marks at top.
+    for slot in 0..MAX_COLORS {
+        let x0 = slot * slot_w;
+        for y in 0..swatch_h {
+            for dx in 0..slot_w {
+                let x = x0 + dx;
+                let color = if y < 4 && slot % 16 == 0 && dx == 0 {
+                    [210, 210, 210, 255]
+                } else if y < 4 {
+                    [34, 38, 44, 255]
+                } else if let Some(&rgba) = scene.image.palette.get(slot) {
+                    if rgba[3] < 255 {
+                        // Checkerboard indicator for transparent index 0.
+                        let checker = (x / 2 + y / 2).is_multiple_of(2);
+                        if checker {
+                            [180, 180, 180, 255]
+                        } else {
+                            [90, 90, 90, 255]
+                        }
+                    } else {
+                        rgba
+                    }
+                } else {
+                    // Unused slot beyond palette.len(): subtle diagonal hatch.
+                    if (x + y).is_multiple_of(6) {
+                        [52, 56, 62, 255]
+                    } else {
+                        [32, 35, 40, 255]
+                    }
+                };
+                set_px(x, y, color);
+            }
+        }
+    }
+
+    // Static slice marker bar right below the swatches.
+    if scene.layout.static_budget > 0 {
+        let sx0 = scene.layout.static_start * slot_w;
+        let sx1 = (scene.layout.static_start + scene.layout.static_budget) * slot_w;
+        for x in sx0..sx1 {
+            set_px(x, swatch_h + 1, [140, 145, 155, 255]);
+            set_px(x, swatch_h + 2, [140, 145, 155, 255]);
+        }
+    }
+
+    // Bracket lanes: one colored `[start..=end]` bar per cycle.
+    const BRACKET_COLORS: [Rgba; 6] = [
+        [0x00, 0xA8, 0xFF, 255],
+        [0x4A, 0x90, 0xE2, 255],
+        [0xFF, 0xF2, 0xA6, 255],
+        [0xFF, 0x6A, 0x00, 255],
+        [0xB2, 0x66, 0xFF, 255],
+        [0x4E, 0xDC, 0x88, 255],
+    ];
+    for (lane, cycle) in scene.manifest.cycles.iter().enumerate() {
+        let y0 = swatch_h + 6 + lane * lane_h;
+        let x0 = usize::from(cycle.start) * slot_w;
+        let x1 = (usize::from(cycle.end) + 1) * slot_w;
+        let col = BRACKET_COLORS[lane % BRACKET_COLORS.len()];
+        let mid_y = y0 + lane_h / 2;
+
+        // Horizontal bracket line.
+        for x in x0..x1 {
+            set_px(x, mid_y, col);
+            set_px(x, mid_y + 1, col);
+        }
+        // Left & right end-caps.
+        for y in (y0 + 2)..(y0 + lane_h - 2) {
+            set_px(x0, y, col);
+            set_px(x0 + 1, y, col);
+            set_px(x1.saturating_sub(1), y, col);
+            set_px(x1.saturating_sub(2), y, col);
+        }
+    }
+
+    (width as u32, height as u32, buf)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::animator::Animator;
+    use crate::validate::check_cycles;
 
     #[test]
     fn mask_color_parses_hex_and_array() {
@@ -559,5 +872,124 @@ mod tests {
         let mut static_clash = ProduceConfig::default();
         static_clash.effects[0].color = MaskColor::BLACK;
         assert!(static_clash.validate("c.toml").is_err());
+    }
+
+    #[test]
+    fn produce_scene_is_deterministic_valid_and_bleed_free() {
+        let (w, h) = (32u32, 24u32);
+        let mut image = Vec::with_capacity((w * h) as usize);
+        let mut mask = Vec::with_capacity((w * h) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                if x < 16 {
+                    // Left half: warm static stone gradient.
+                    image.push([(60 + x * 4) as u8, (50 + y * 3) as u8, 40, 255]);
+                    mask.push(MaskColor::BLACK.rgb());
+                } else {
+                    // Right half: blue waterfall gradient.
+                    image.push([
+                        (30 + y * 4) as u8,
+                        (120 + (y * 5).min(130)) as u8,
+                        (200 + (x - 16) * 3) as u8,
+                        255,
+                    ]);
+                    mask.push(MaskColor::WATERFALLS.rgb());
+                }
+            }
+        }
+
+        let mut cfg = ProduceConfig::default();
+        cfg.defaults.erode_border = 0;
+        let opts = ProduceOptions {
+            title: Some("Waterfall Fixture".into()),
+            blend_mode: Some(BlendMode::Blend),
+            strict: true,
+        };
+
+        let a = produce_scene(w, h, &image, &mask, &cfg, &opts).unwrap();
+        let b = produce_scene(w, h, &image, &mask, &cfg, &opts).unwrap();
+
+        // Byte-identical PNG and JSON determinism.
+        assert_eq!(a.image.encode().unwrap(), b.image.encode().unwrap());
+        assert_eq!(a.manifest.to_json(), b.manifest.to_json());
+
+        // Manifest passes cycl-core structural cycle checks with zero issues.
+        let issues = check_cycles(&a.manifest, a.image.palette.len());
+        assert!(issues.is_empty(), "unexpected validation issues: {issues:?}");
+        assert_eq!(a.manifest.cycles.len(), 1);
+        let c = &a.manifest.cycles[0];
+        assert_eq!(c.name.as_deref(), Some("waterfalls"));
+
+        // Zero mask bleeding: left half never uses animated range, right half always uses it.
+        for y in 0..h {
+            for x in 0..w {
+                let idx = a.image.pixels[(y * w + x) as usize];
+                let in_cycle = idx >= c.start && idx <= c.end;
+                if x < 16 {
+                    assert!(!in_cycle, "static pixel ({x},{y}) bled into cycle index {idx}");
+                } else {
+                    assert!(
+                        in_cycle,
+                        "waterfall pixel ({x},{y}) escaped cycle range: {idx}"
+                    );
+                }
+            }
+        }
+
+        // Animator rotates the waterfall range cleanly while keeping static entries fixed.
+        let mut anim = Animator::new(&a.image.palette, &a.manifest.cycles, BlendMode::Standard);
+        let p0 = anim.palette();
+        anim.seek_ms(200.0);
+        let p1 = anim.palette();
+        assert_eq!(p0[..usize::from(c.start)], p1[..usize::from(c.start)]);
+        assert_ne!(
+            p0[usize::from(c.start)..=usize::from(c.end)],
+            p1[usize::from(c.start)..=usize::from(c.end)]
+        );
+
+        // Preview ramp strip matches expected dimensions.
+        let (pw, ph, rgba) = build_preview_ramp_rgba(&a);
+        assert_eq!(pw, 1024);
+        assert!(ph > 44);
+        assert_eq!(rgba.len(), (pw * ph * 4) as usize);
+    }
+
+    #[test]
+    fn produce_scene_strict_rejects_unmapped_solid_block() {
+        let (w, h) = (8u32, 8u32);
+        let image = vec![[120, 120, 120, 255]; (w * h) as usize];
+        let mask = vec![[255, 0, 255]; (w * h) as usize];
+        let cfg = ProduceConfig::default();
+
+        let strict_err = produce_scene(
+            w,
+            h,
+            &image,
+            &mask,
+            &cfg,
+            &ProduceOptions {
+                strict: true,
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert!(strict_err.to_string().contains("#FF00FF"), "{strict_err}");
+
+        // Non-strict falls back to Static with a warning.
+        let lenient = produce_scene(
+            w,
+            h,
+            &image,
+            &mask,
+            &cfg,
+            &ProduceOptions {
+                strict: false,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(lenient.warnings.len(), 1);
+        assert_eq!(lenient.warnings[0].code, "unmapped_mask_colors");
+        assert!(lenient.manifest.cycles.is_empty());
     }
 }

@@ -1,0 +1,392 @@
+//! Region-isolated index mapping and dithering (`none`, `bayer4`, `bayer8`, `atkinson`,
+//! `floyd_steinberg`).
+//!
+//! Every pixel is mapped strictly into its own partition (`transparent`, `static`, or its exact
+//! animated effect's `[start..=end]` ramp). Error diffusion never propagates across region
+//! boundaries, preventing mask bleeding.
+
+use crate::image::Rgba;
+use crate::manifest::CycleMode;
+
+use super::mask::MaskLabel;
+use super::palette::{AllocatedEffect, PaletteLayout, luminance, nearest_rgb_index};
+use super::{DitherMode, ProduceConfig, RampSort};
+
+/// Normalized 4×4 Bayer threshold matrix (`0..16`).
+const BAYER4: [[u8; 4]; 4] = [
+    [0, 8, 2, 10],
+    [12, 4, 14, 6],
+    [3, 11, 1, 9],
+    [15, 7, 13, 5],
+];
+
+/// Normalized 8×8 Bayer threshold matrix (`0..64`).
+const BAYER8: [[u8; 8]; 8] = [
+    [0, 32, 8, 40, 2, 34, 10, 42],
+    [48, 16, 56, 24, 50, 18, 58, 26],
+    [12, 44, 4, 36, 14, 46, 6, 38],
+    [60, 28, 52, 20, 62, 30, 54, 22],
+    [3, 35, 11, 43, 1, 33, 9, 41],
+    [51, 19, 59, 27, 49, 17, 57, 25],
+    [15, 47, 7, 39, 13, 45, 5, 37],
+    [63, 31, 55, 23, 61, 29, 53, 21],
+];
+
+/// Centered Bayer threshold in `[-0.5, +0.5)`.
+#[inline]
+fn bayer_centered(x: usize, y: usize, mode: DitherMode) -> f32 {
+    match mode {
+        DitherMode::Bayer4 => (f32::from(BAYER4[y & 3][x & 3]) + 0.5) / 16.0 - 0.5,
+        DitherMode::Bayer8 => (f32::from(BAYER8[y & 7][x & 7]) + 0.5) / 64.0 - 0.5,
+        _ => 0.0,
+    }
+}
+
+/// Maps all pixels of `image` into palette indices strictly respecting `layout` and `labels`.
+pub fn map_indices(
+    width: u32,
+    height: u32,
+    image: &[Rgba],
+    labels: &[MaskLabel],
+    palette: &[Rgba],
+    layout: &PaletteLayout,
+    config: &ProduceConfig,
+) -> Vec<u8> {
+    let w = width as usize;
+    let h = height as usize;
+    let total = w * h;
+    let mut out = vec![0u8; total];
+
+    let palette_rgb: Vec<[u8; 3]> = palette.iter().map(|c| [c[0], c[1], c[2]]).collect();
+
+    // Precompute ownership tag per pixel:
+    // -1 = transparent, 0 = static, (1 + active_pos) = animated effect active_pos.
+    let mut active_lookup = vec![None; config.effects.len()];
+    for (pos, eff) in layout.effects.iter().enumerate() {
+        active_lookup[eff.effect_index] = Some(pos);
+    }
+
+    let mut owner = vec![0i16; total];
+    for i in 0..total {
+        if layout.transparent_index.is_some() && image[i][3] < 255 {
+            owner[i] = -1;
+            out[i] = 0;
+        } else {
+            owner[i] = match labels[i] {
+                MaskLabel::Effect(e) => active_lookup[e].map_or(0, |pos| (pos + 1) as i16),
+                MaskLabel::Static | MaskLabel::Unmapped => 0,
+            };
+        }
+    }
+
+    // 1. Map static region strictly into `palette[static_start..static_start + static_budget]`.
+    if layout.static_budget > 0 {
+        let slice = &palette_rgb[layout.static_start..layout.static_start + layout.static_budget];
+        let spread = (165.0 / (slice.len() as f32).cbrt()).clamp(10.0, 36.0);
+        map_color_region(
+            w,
+            h,
+            image,
+            &owner,
+            0,
+            slice,
+            layout.static_start as u8,
+            config.defaults.dither,
+            spread,
+            &mut out,
+        );
+    }
+
+    // 2. Map each active animated effect strictly into `[eff.start..=eff.end]`.
+    for (pos, eff) in layout.effects.iter().enumerate() {
+        let tag = (pos + 1) as i16;
+        let dither = config.effect_dither(eff.effect_index);
+        if eff.ramp_sort.is_directional() {
+            let wavelength = config.effect_wavelength(eff.effect_index);
+            map_directional_flow_region(
+                w,
+                h,
+                image,
+                &owner,
+                tag,
+                eff,
+                wavelength,
+                dither,
+                &mut out,
+            );
+        } else {
+            let start = usize::from(eff.start);
+            let end = usize::from(eff.end);
+            let slice = &palette_rgb[start..=end];
+            let spread = (220.0 / slice.len() as f32).clamp(8.0, 32.0);
+            map_color_region(
+                w,
+                h,
+                image,
+                &owner,
+                tag,
+                slice,
+                eff.start,
+                dither,
+                spread,
+                &mut out,
+            );
+        }
+    }
+
+    out
+}
+
+/// Maps pixels with `owner[i] == tag` to nearest colors in `slice` with offset `base_index`.
+#[allow(clippy::too_many_arguments)]
+fn map_color_region(
+    w: usize,
+    h: usize,
+    image: &[Rgba],
+    owner: &[i16],
+    tag: i16,
+    slice: &[[u8; 3]],
+    base_index: u8,
+    dither: DitherMode,
+    bayer_spread: f32,
+    out: &mut [u8],
+) {
+    debug_assert!(!slice.is_empty());
+    match dither {
+        DitherMode::None | DitherMode::Bayer4 | DitherMode::Bayer8 => {
+            for y in 0..h {
+                for x in 0..w {
+                    let i = y * w + x;
+                    if owner[i] != tag {
+                        continue;
+                    }
+                    let px = image[i];
+                    let target = if dither == DitherMode::None {
+                        [px[0], px[1], px[2]]
+                    } else {
+                        let delta = bayer_centered(x, y, dither) * bayer_spread;
+                        [
+                            (f32::from(px[0]) + delta).round().clamp(0.0, 255.0) as u8,
+                            (f32::from(px[1]) + delta).round().clamp(0.0, 255.0) as u8,
+                            (f32::from(px[2]) + delta).round().clamp(0.0, 255.0) as u8,
+                        ]
+                    };
+                    let local = nearest_rgb_index(slice, target);
+                    out[i] = base_index + local as u8;
+                }
+            }
+        }
+        DitherMode::FloydSteinberg | DitherMode::Atkinson => {
+            // Isolated per-region RGB error buffer; errors never diffuse across `owner[n] != tag`.
+            let mut err = vec![[0.0f32; 3]; w * h];
+            let kernel: &[(isize, isize, f32)] = match dither {
+                DitherMode::FloydSteinberg => &[
+                    (1, 0, 7.0 / 16.0),
+                    (-1, 1, 3.0 / 16.0),
+                    (0, 1, 5.0 / 16.0),
+                    (1, 1, 1.0 / 16.0),
+                ],
+                DitherMode::Atkinson => &[
+                    (1, 0, 1.0 / 8.0),
+                    (2, 0, 1.0 / 8.0),
+                    (-1, 1, 1.0 / 8.0),
+                    (0, 1, 1.0 / 8.0),
+                    (1, 1, 1.0 / 8.0),
+                    (0, 2, 1.0 / 8.0),
+                ],
+                _ => &[],
+            };
+
+            for y in 0..h {
+                for x in 0..w {
+                    let i = y * w + x;
+                    if owner[i] != tag {
+                        continue;
+                    }
+                    let px = image[i];
+                    // Clamp diffused error gently so extreme fringes never ring.
+                    let tr = (f32::from(px[0]) + err[i][0].clamp(-48.0, 48.0))
+                        .round()
+                        .clamp(0.0, 255.0);
+                    let tg = (f32::from(px[1]) + err[i][1].clamp(-48.0, 48.0))
+                        .round()
+                        .clamp(0.0, 255.0);
+                    let tb = (f32::from(px[2]) + err[i][2].clamp(-48.0, 48.0))
+                        .round()
+                        .clamp(0.0, 255.0);
+
+                    let local = nearest_rgb_index(slice, [tr as u8, tg as u8, tb as u8]);
+                    out[i] = base_index + local as u8;
+                    let chosen = slice[local];
+
+                    let er = tr - f32::from(chosen[0]);
+                    let eg = tg - f32::from(chosen[1]);
+                    let eb = tb - f32::from(chosen[2]);
+
+                    for &(dx, dy, weight) in kernel {
+                        let nx = x as isize + dx;
+                        let ny = y as isize + dy;
+                        if nx >= 0 && nx < w as isize && ny >= 0 && ny < h as isize {
+                            let ni = ny as usize * w + nx as usize;
+                            if owner[ni] == tag {
+                                err[ni][0] += er * weight;
+                                err[ni][1] += eg * weight;
+                                err[ni][2] += eb * weight;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Maps pixels in a directional (`FlowY` / `FlowX`) mask using hybrid spatial-phase + local
+/// luminance modulation so painted waterfalls, fire, and streams exhibit continuous directional
+/// motion while preserving source highlights and shading texture.
+#[allow(clippy::too_many_arguments)]
+fn map_directional_flow_region(
+    w: usize,
+    h: usize,
+    image: &[Rgba],
+    owner: &[i16],
+    tag: i16,
+    eff: &AllocatedEffect,
+    wavelength: f32,
+    dither: DitherMode,
+    out: &mut [u8],
+) {
+    let slots = eff.slots();
+    debug_assert!(slots >= 2);
+
+    // Compute robust 5th–95th percentile luminance across this mask region.
+    let mut lumas: Vec<f32> = Vec::new();
+    for (i, &own) in owner.iter().enumerate() {
+        if own == tag {
+            let c = image[i];
+            lumas.push(luminance([c[0], c[1], c[2]]) as f32);
+        }
+    }
+    if lumas.is_empty() {
+        return;
+    }
+    lumas.sort_by(f32::total_cmp);
+    let p_lo = lumas[(lumas.len() - 1) * 5 / 100];
+    let p_hi = lumas[(lumas.len() - 1) * 95 / 100];
+    let luma_span = (p_hi - p_lo).max(1.0);
+
+    let periodic = eff.mode != CycleMode::Pingpong;
+    let wavelength = wavelength.max(2.0);
+    let slots_f = slots as f32;
+
+    let mut phase_err = if matches!(dither, DitherMode::FloydSteinberg | DitherMode::Atkinson) {
+        vec![0.0f32; w * h]
+    } else {
+        Vec::new()
+    };
+
+    let kernel: &[(isize, isize, f32)] = match dither {
+        DitherMode::FloydSteinberg => &[
+            (1, 0, 7.0 / 16.0),
+            (-1, 1, 3.0 / 16.0),
+            (0, 1, 5.0 / 16.0),
+            (1, 1, 1.0 / 16.0),
+        ],
+        DitherMode::Atkinson => &[
+            (1, 0, 1.0 / 8.0),
+            (2, 0, 1.0 / 8.0),
+            (-1, 1, 1.0 / 8.0),
+            (0, 1, 1.0 / 8.0),
+            (1, 1, 1.0 / 8.0),
+            (0, 2, 1.0 / 8.0),
+        ],
+        _ => &[],
+    };
+
+    for y in 0..h {
+        for x in 0..w {
+            let i = y * w + x;
+            if owner[i] != tag {
+                continue;
+            }
+            let c = image[i];
+            let luma_norm = ((luminance([c[0], c[1], c[2]]) as f32 - p_lo) / luma_span)
+                .clamp(0.0, 1.0);
+            let coord = match eff.ramp_sort {
+                RampSort::FlowY => y as f32,
+                RampSort::FlowX => x as f32,
+                _ => 0.0,
+            };
+
+            if periodic {
+                // Spatial wave advances along +coord (`Forward` rotates right -> motion along +coord,
+                // `Reverse` rotates left -> motion along -coord) warped organically by painted luminance.
+                let base_phase = coord / wavelength + (luma_norm - 0.5) * 0.65;
+                let slot_pos = match dither {
+                    DitherMode::None => base_phase * slots_f,
+                    DitherMode::Bayer4 | DitherMode::Bayer8 => {
+                        base_phase * slots_f + bayer_centered(x, y, dither)
+                    }
+                    DitherMode::FloydSteinberg | DitherMode::Atkinson => {
+                        base_phase * slots_f + phase_err[i].clamp(-0.75, 0.75)
+                    }
+                };
+                let wrapped = slot_pos.rem_euclid(slots_f);
+                let chosen = (wrapped.round() as usize) % slots;
+                out[i] = eff.start + chosen as u8;
+
+                if !kernel.is_empty() {
+                    // Shortest signed circular residual on `[0, slots)`.
+                    let mut resid = wrapped - chosen as f32;
+                    if resid > slots_f * 0.5 {
+                        resid -= slots_f;
+                    } else if resid < -slots_f * 0.5 {
+                        resid += slots_f;
+                    }
+                    for &(dx, dy, weight) in kernel {
+                        let nx = x as isize + dx;
+                        let ny = y as isize + dy;
+                        if nx >= 0 && nx < w as isize && ny >= 0 && ny < h as isize {
+                            let ni = ny as usize * w + nx as usize;
+                            if owner[ni] == tag {
+                                phase_err[ni] += resid * weight;
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Pingpong directional flow: triangle wave along coord blended with local luminance.
+                let u = (coord / wavelength).rem_euclid(2.0);
+                let tri = if u <= 1.0 { u } else { 2.0 - u };
+                let blended = (tri * 0.55 + luma_norm * 0.45).clamp(0.0, 1.0);
+                let max_slot = (slots - 1) as f32;
+                let slot_pos = match dither {
+                    DitherMode::None => blended * max_slot,
+                    DitherMode::Bayer4 | DitherMode::Bayer8 => {
+                        blended * max_slot + bayer_centered(x, y, dither)
+                    }
+                    DitherMode::FloydSteinberg | DitherMode::Atkinson => {
+                        blended * max_slot + phase_err[i].clamp(-0.75, 0.75)
+                    }
+                };
+                let clamped = slot_pos.clamp(0.0, max_slot);
+                let chosen = clamped.round() as usize;
+                out[i] = eff.start + chosen as u8;
+
+                if !kernel.is_empty() {
+                    let resid = clamped - chosen as f32;
+                    for &(dx, dy, weight) in kernel {
+                        let nx = x as isize + dx;
+                        let ny = y as isize + dy;
+                        if nx >= 0 && nx < w as isize && ny >= 0 && ny < h as isize {
+                            let ni = ny as usize * w + nx as usize;
+                            if owner[ni] == tag {
+                                phase_err[ni] += resid * weight;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
