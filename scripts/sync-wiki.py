@@ -23,7 +23,8 @@ from pathlib import Path
 PAGES: list[tuple[str, str]] = [
     ("README.md", "Home.md"),
     ("docs/user/getting-started.md", "Getting-Started.md"),
-    ("docs/user/autostart.md", "Startup-and-Autostart.md"),
+    ("docs/user/linux.md", "Linux-Guide.md"),
+    ("docs/user/windows.md", "Windows-Guide.md"),
     ("docs/user/authoring-scenes.md", "Authoring-Scenes.md"),
     ("CLI.md", "CLI-Reference.md"),
     ("docs/dev/architecture.md", "Architecture.md"),
@@ -34,7 +35,8 @@ PAGES: list[tuple[str, str]] = [
 SIDEBAR = """### User Guides
 - [[Home]]
 - [[Getting Started|Getting-Started]]
-- [[Startup & Autostart|Startup-and-Autostart]]
+- [[Linux Guide|Linux-Guide]]
+- [[Windows Guide|Windows-Guide]]
 - [[Authoring Scenes & Packs|Authoring-Scenes]]
 - [[CLI Reference|CLI-Reference]]
 
@@ -67,8 +69,10 @@ def rewrite_links(text: str, blob_base: str) -> str:
     rules = [
         (r"\(docs/user/getting-started\.md(#[^)]*)?\)", r"(Getting-Started\1)"),
         (r"\(getting-started\.md(#[^)]*)?\)", r"(Getting-Started\1)"),
-        (r"\(docs/user/autostart\.md(#[^)]*)?\)", r"(Startup-and-Autostart\1)"),
-        (r"\(autostart\.md(#[^)]*)?\)", r"(Startup-and-Autostart\1)"),
+        (r"\(docs/user/linux\.md(#[^)]*)?\)", r"(Linux-Guide\1)"),
+        (r"\(linux\.md(#[^)]*)?\)", r"(Linux-Guide\1)"),
+        (r"\(docs/user/windows\.md(#[^)]*)?\)", r"(Windows-Guide\1)"),
+        (r"\(windows\.md(#[^)]*)?\)", r"(Windows-Guide\1)"),
         (r"\(docs/user/authoring-scenes\.md(#[^)]*)?\)", r"(Authoring-Scenes\1)"),
         (r"\(authoring-scenes\.md(#[^)]*)?\)", r"(Authoring-Scenes\1)"),
         (r"\(docs/dev/architecture\.md(#[^)]*)?\)", r"(Architecture\1)"),

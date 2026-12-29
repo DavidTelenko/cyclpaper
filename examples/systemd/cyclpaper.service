@@ -5,9 +5,10 @@ After=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/cyclpaper daemon --foreground --pack %h/.local/share/cyclpaper/packs/jungle_waterfall
-ExecReload=/usr/local/bin/cyclpaper reload --hot
+ExecStart=%h/.cargo/bin/cyclpaper daemon --foreground
+ExecReload=%h/.cargo/bin/cyclpaper reload --hot
 Restart=on-failure
+RestartSec=2
 
 [Install]
 WantedBy=graphical-session.target

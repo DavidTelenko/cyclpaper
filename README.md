@@ -33,12 +33,19 @@ Because only animated palette indices are expanded each frame, 1080p scenes rend
 
 ## Quick Start
 
-### Build
+### Install
 
-Requires Rust **1.90+** (Edition 2024):
+Requires Rust **1.90+** (Edition 2024). Install the crates onto your `PATH` with `cargo install --path`:
 
 ```sh
-cargo build --release
+cargo install --path crates/cycl
+cargo install --path crates/cyclpaper
+
+# Plus the wallpaper host for your platform:
+cargo install --path crates/cyclpaper-wayland   # Linux Wayland (wlr-layer-shell)
+cargo install --path crates/cyclpaper-windows   # Windows 10 & 11
+# Or for KDE Plasma 6:
+cargo install --path crates/cyclpaper-kde && cargo build --release -p cyclpaper-kde
 ```
 
 ### Preview an Example Scene
@@ -47,7 +54,7 @@ Fetch and convert the Canvas Cycle demo scenes locally first (the artwork is not
 
 ```sh
 python3 examples/fetch-canvascycle.py
-cargo run --release -p cycl -- play examples/canvascycle/jungle_waterfall_clear
+cycl play examples/canvascycle/jungle_waterfall_clear
 ```
 
 Hover over the preview window to reveal the settings cogwheel (time-of-day slider, variant switcher, play/pause, cycle & variant blend toggles), or use keyboard shortcuts:
@@ -66,26 +73,26 @@ Hover over the preview window to reveal the settings cogwheel (time-of-day slide
 
 ```sh
 # Start the platform daemon in the background (cyclpaper-wayland on Linux, cyclpaper-windows.exe on Windows)
-./target/release/cyclpaper daemon --pack examples/canvascycle/jungle_waterfall_clear
+cyclpaper daemon --pack examples/canvascycle/jungle_waterfall_clear
 
 # Control it at runtime
-./target/release/cyclpaper status
-./target/release/cyclpaper apply --variant dusk --transition 4s
-./target/release/cyclpaper clock --watch 60000
+cyclpaper status
+cyclpaper apply --variant dusk --transition 4s
+cyclpaper clock --watch 60000
 ```
 
 **KDE Plasma 6 (Wayland & X11):**
 
 ```sh
 # Install the native Plasma 6 wallpaper plugin (requires cmake, g++, qt6-base & qt6-declarative dev headers)
-./target/release/cyclpaper kde install
+cyclpaper kde install
 
 # Restart plasmashell, select "Cycle Paper" in Desktop & Wallpaper settings, then control via IPC:
-./target/release/cyclpaper status
-./target/release/cyclpaper apply --variant night
+cyclpaper status
+cyclpaper apply --variant night
 ```
 
-See [Getting Started](docs/user/getting-started.md) for full setup and troubleshooting, and [Startup & Autostart](docs/user/autostart.md) for launching automatically at login.
+See the [Linux Guide](docs/user/linux.md) or [Windows Guide](docs/user/windows.md) for platform setup, `config.json`, autostart at login, and troubleshooting.
 
 ## Workspace Layout
 
@@ -106,8 +113,9 @@ See [Getting Started](docs/user/getting-started.md) for full setup and troublesh
 
 ### User Guides
 
-- [Getting Started](docs/user/getting-started.md) — building, previewing, Wayland, KDE Plasma 6, and Windows wallpaper setup
-- [Startup & Autostart](docs/user/autostart.md) — launching the wallpaper worker at login on Linux (`systemd --user`, compositors, KDE) and Windows (Task Scheduler, Startup folder)
+- [Getting Started](docs/user/getting-started.md) — installing with Cargo, previewing example scenes, and choosing your platform guide
+- [Linux Guide](docs/user/linux.md) — Wayland (`wlr-layer-shell`), KDE Plasma 6, `systemd --user`, and compositor autostart
+- [Windows Guide](docs/user/windows.md) — Windows 10/11 desktop host, Task Scheduler, and Startup folder autostart
 - [Authoring Scenes & Packs](docs/user/authoring-scenes.md) — format reference (`manifest.json`, `pack.json`, `.cycl`), converting legacy scenes, validation, and APNG rendering
 - [CLI Reference](CLI.md) — every command, flag, configuration key, and environment variable
 

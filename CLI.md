@@ -8,7 +8,7 @@ Complete command reference for the **cyclpaper** binaries:
 - `cyclpaper-windows` — Windows 10/11 (`Progman`/`WorkerW` + per-monitor DIB) wallpaper daemon host.
 - `cyclpaper-kde` — KDE Plasma 6 native wallpaper plugin CLI (exposed as `cyclpaper kde` inside KDE sessions).
 
-See [docs/user/getting-started.md](docs/user/getting-started.md) for walkthroughs and [docs/user/authoring-scenes.md](docs/user/authoring-scenes.md) for scene and pack formats.
+See [Getting Started](docs/user/getting-started.md), the [Linux Guide](docs/user/linux.md), and the [Windows Guide](docs/user/windows.md) for setup walkthroughs, and [Authoring Scenes & Packs](docs/user/authoring-scenes.md) for scene and pack formats.
 
 ---
 
