@@ -9,7 +9,7 @@
         "Description": "Color-cycling palette animation wallpapers powered by cyclpaper",
         "Icon": "preferences-desktop-wallpaper",
         "Id": "org.cyclpaper.wallpaper",
-        "License": "MIT OR Apache-2.0",
+        "License": "MIT",
         "Name": "Cycle Paper",
         "Version": "0.1.0"
     },

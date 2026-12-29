@@ -1,14 +1,35 @@
 # cyclpaper
 
-Color-cycling (palette-animation) wallpapers and authoring toolkit in Rust — indexed-PNG scenes whose palettes rotate and blend smoothly over time, in the style of [Mark Ferrari's Canvas Cycle](http://www.effectgames.com/demos/canvascycle/).
+[![CI](https://github.com/davidtelenko/cyclpaper/actions/workflows/ci.yml/badge.svg)](https://github.com/davidtelenko/cyclpaper/actions/workflows/ci.yml)
+
+**Color-cycling (palette-animation) wallpapers and authoring toolkit in Rust** — bringing smooth, living indexed-PNG scenes and time-of-day transitions to Linux and Windows desktops.
+
+## About
+
+**Color cycling** (palette animation) is a classic computer-graphics technique popularized by Deluxe Paint and [Mark Ferrari's Canvas Cycle](http://www.effectgames.com/demos/canvascycle/). Instead of decoding heavy video loops, a single indexed-color image comes to life — flowing waterfalls, drifting clouds, shimmering rain, flickering firelight — purely by rotating and blending ranges of its 256-color palette over time.
+
+**cyclpaper** brings this technique to modern desktops with an open scene format, a fast platform-free engine (`cycl-core`), and two focused tools:
+
+- **`cycl`** — an offline authoring CLI for previewing scenes interactively, converting legacy Canvas Cycle / Worlds exports, validating packs, packaging `.cycl` archives, and baking APNGs.
+- **`cyclpaper`** — a unified IPC controller CLI that drives native desktop wallpaper hosts on **Linux Wayland**, **KDE Plasma 6**, and **Windows 10/11**, complete with smooth time-of-day scheduling (`dawn` → `day` → `dusk` → `night`) and fullscreen pause support.
+
+Because only animated palette indices are expanded each frame, 1080p scenes render on the CPU in under a millisecond with minimal memory and power overhead.
 
 ## Highlights
 
 - **Compact, open format** — lossless indexed `PNG` (`PLTE` + optional `tRNS`) paired with human-readable JSON/JSONC manifests (`manifest.json`, `pack.json`) or single-file `.cycl` ZIP archives.
-- **Smooth color cycling & time-of-day packs** — supports both classic stepped rotation (`standard`) and smooth interpolation (`blend`), plus multi-variant packs with clock-based scheduling and eased crossfades (`dawn` / `day` / `dusk` / `night`).
-- **Fast CPU palette expansion** — incremental animated-run rendering in `cycl-core` targeting sub-millisecond 1080p frame times.
-- **Native desktop integration** — Linux Wayland (`wlr-layer-shell`) wallpaper daemon, a native KDE Plasma 6 wallpaper plugin (works on both KDE Wayland and X11), and a native Windows desktop wallpaper host (`cyclpaper-windows`), all controlled through the same `cyclpaper` IPC CLI.
-- **Complete authoring CLI** — preview interactively (`cycl play`), convert Canvas Cycle / Worlds exports (`cycl transform`), bake APNGs (`cycl render`), package `.cycl` archives (`cycl pack`), and strictly validate everything in memory (`cycl validate`).
+- **Smooth color cycling & time-of-day packs** — supports classic stepped rotation (`standard`) and fractional interpolation (`blend`), plus multi-variant packs with wall-clock scheduling and eased crossfades.
+- **Fast incremental rendering** — animated-run CPU palette expansion in `cycl-core` targeting sub-millisecond 1080p frame times, with optional fullscreen occlusion pausing.
+- **Native desktop integration** — one `cyclpaper` IPC CLI controls Linux Wayland (`wlr-layer-shell`), KDE Plasma 6 (Wayland & X11), and Windows 10/11 hosts seamlessly.
+- **Complete authoring toolkit** — preview (`cycl play`), convert legacy exports (`cycl transform`), bake APNGs (`cycl render`), package `.cycl` archives (`cycl pack`), and strictly validate in memory (`cycl validate`).
+
+## Platform Support
+
+| Platform | Host | Integration | Autostart |
+| --- | --- | --- | --- |
+| **Linux Wayland** (`wlr-layer-shell`) | `cyclpaper-wayland` | Sway, Hyprland, Niri, River, Wayfire, etc. | `systemd --user` or compositor exec |
+| **KDE Plasma 6** (Wayland & X11) | `cyclpaper-kde` | Native Qt6/QML Plasma wallpaper plugin | Managed by `plasmashell` |
+| **Windows 10 & 11** (incl. 24H2+) | `cyclpaper-windows` | Native per-monitor desktop surface | Task Scheduler or Startup folder |
 
 ## Quick Start
 
@@ -25,15 +46,23 @@ cargo build --release
 Fetch and convert the Canvas Cycle demo scenes locally first (the artwork is not bundled in this repository):
 
 ```sh
-./examples/fetch-canvascycle.py
+python3 examples/fetch-canvascycle.py
 cargo run --release -p cycl -- play examples/canvascycle/jungle_waterfall_clear
 ```
 
-Hover over the preview window to reveal the settings cogwheel (time-of-day slider, variant switcher, play/pause, cycle & variant blend toggles), or use keyboard shortcuts: `Space` pause, `B` cycle blend, `V` variant blend, `Left`/`Right` switch variants, `Esc`/`Q` quit.
+Hover over the preview window to reveal the settings cogwheel (time-of-day slider, variant switcher, play/pause, cycle & variant blend toggles), or use keyboard shortcuts:
+
+| Key | Action |
+| --- | --- |
+| `Space` | Play / pause |
+| `B` | Toggle cycle blend (`standard` / `blend`) |
+| `V` | Toggle variant blend |
+| `Left` / `Right` | Previous / next variant |
+| `Esc` / `Q` | Quit |
 
 ### Run as a Wallpaper
 
-**Wayland (`wlr-layer-shell` compositors — Sway, Hyprland, River, Niri, etc.) & Windows 10/11:**
+**Linux Wayland (`wlr-layer-shell`) & Windows 10/11:**
 
 ```sh
 # Start the platform daemon in the background (cyclpaper-wayland on Linux, cyclpaper-windows.exe on Windows)
@@ -56,7 +85,7 @@ Hover over the preview window to reveal the settings cogwheel (time-of-day slide
 ./target/release/cyclpaper apply --variant night
 ```
 
-See [Getting Started](docs/user/getting-started.md) for full setup instructions, `systemd --user` integration, and troubleshooting.
+See [Getting Started](docs/user/getting-started.md) for full setup and troubleshooting, and [Startup & Autostart](docs/user/autostart.md) for launching automatically at login.
 
 ## Workspace Layout
 
@@ -87,7 +116,3 @@ See [Getting Started](docs/user/getting-started.md) for full setup instructions,
 - [Architecture & Internals](docs/dev/architecture.md) — crate boundaries, rendering pipeline, security/validation invariants, testing, and benchmarks
 - [Extending cyclpaper](docs/dev/extending.md) — IPC wire protocol, implementing a new wallpaper host, and writing dynamic `cyclpaper-<name>` CLI plugins
 - [Roadmap & TODO](TODO.md) — completed milestones and planned features
-
-## License
-
-Dual-licensed under [MIT](https://opensource.org/licenses/MIT) OR [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0).
