@@ -1,3 +1,4 @@
 target
 examples/canvascycle/
 crates/cyclpaper-kde/plasma/build
+tmp/
