@@ -18,6 +18,8 @@ struct Cli {
 enum Command {
     /// Open a window and play a scene, pack or `.cycl` archive.
     Play(cmd::play::Args),
+    /// Produce an indexed scene + manifest from a base image and semantic color mask.
+    Produce(cmd::produce::Args),
     /// Convert legacy sources (canvascycle JSON) into indexed PNG + `*.cycle.json`.
     Transform(cmd::transform::Args),
     /// Bake a scene or pack variant into an APNG.
@@ -33,6 +35,7 @@ fn main() -> std::process::ExitCode {
     let out = cli.out;
     let result = match cli.command {
         Command::Play(a) => cmd::play::run(&out, a),
+        Command::Produce(a) => cmd::produce::run(&out, a),
         Command::Transform(a) => cmd::transform::run(&out, a),
         Command::Render(a) => cmd::render::run(&out, a),
         Command::Pack(a) => cmd::pack::run(&out, a),

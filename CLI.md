@@ -44,6 +44,23 @@ cycl play <PATH> [OPTIONS]
 
 **Interactive controls:** hover the window to reveal the settings cogwheel (time-of-day slider, variant switcher, play/pause, cycle & variant blend toggles). Keyboard shortcuts: `Space` pause/resume, `B` toggle cycle blend, `V` toggle variant blend, `Left`/`Right` switch variants, `Esc` or `Q` quit.
 
+### `cycl produce`
+
+Converts a base artwork image (`PNG`, `JPEG`, or `WebP`) and an aligned semantic color mask into an indexed `scene.png` + `version: 1` `manifest.json` with partitioned, non-overlapping palette ramps per active mask region.
+
+```text
+cycl produce --image <PATH> --mask <PATH> --out <DIR> [OPTIONS]
+  --config <PATH>            Optional mask-effects.toml (defaults to built-in 6-color semantic table)
+  --size <WxH|W>             Output resolution (defaults to aspect-preserving <= 640px wide)
+  --strict                   Fail on unmapped mask colors or palette slot overflow
+  --preview-ramp <PATH>      Write a debug PNG strip showing PLTE swatches and [start..=end] brackets
+  --title <TEXT>             Manifest title
+  --blend <standard|blend>   Override emitted manifest blend_mode
+  --overwrite                Replace existing output files
+```
+
+Masks are always resized with nearest-neighbor sampling and cleaned with a configurable 1-px morphological border pass before snapping. Built-in semantic mask colors: `#000000` (static), `#00A8FF` (`waterfalls`), `#1B3B6F` (`pools`), `#FFF2A6` (`mist`), `#FF6A00` (`fire`), and `#4B0082` (`arcane`).
+
 ### `cycl transform`
 
 Converts legacy scene exports (`canvascycle` `*.LBM.json` or `effectgames/worlds` prebuilt caches) into indexed `scene.png` + `manifest.json` (or a multi-variant pack tree).

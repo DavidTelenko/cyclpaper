@@ -1,6 +1,7 @@
 pub mod pack;
 pub mod play;
 mod play_ui;
+pub mod produce;
 pub mod render;
 pub mod transform;
 pub mod validate;

@@ -11,10 +11,12 @@ anyhow.workspace = true
 clap.workspace = true
 cycl-core.workspace = true
 humantime.workspace = true
+image.workspace = true
 png.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 softbuffer = "0.4"
+toml.workspace = true
 winit = "0.30"
 
 [dev-dependencies]
