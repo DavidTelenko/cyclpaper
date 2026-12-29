@@ -51,19 +51,18 @@ See [crates/cycl-ipc/src/protocol.rs](../../crates/cycl-ipc/src/protocol.rs) for
 
 ## 2. Building a New Wallpaper Host
 
-To add support for another platform or desktop environment (such as Windows or macOS), create a dedicated workspace crate (e.g. `crates/cyclpaper-windows`) that depends on `cycl-core` and `cycl-ipc`.
+To add support for another platform or desktop environment (such as macOS or another Wayland/X11 compositor), create a dedicated workspace crate (following `crates/cyclpaper-wayland` and `crates/cyclpaper-windows`) that depends on `cycl-core` and `cycl-ipc`.
 
 ### Using `DaemonEngine` + `IpcListener`
 
 `cycl-ipc` already implements the full playback state machine, override handling, hot-reload, and RPC dispatch in `DaemonEngine`:
 
 1. Construct a `DaemonEngine::new(DaemonConfig { .. })` with your target `PixelFormat` (`PixelFormat::Rgba8` or `PixelFormat::Argb32`).
-2. Bind an `IpcListener::bind(&socket_path)` (in non-blocking mode or on a background thread) and forward incoming `Request`s to `engine.handle_request(req)` (via the `WallpaperHost` trait).
+2. Bind an `IpcListener::bind(&socket_path, on_wake)` and forward incoming `Request`s to `engine.handle(req)` via `listener.drain(&mut engine)`.
 3. On each frame tick:
-   - Call `engine.tick(dt_secs)` (returns whether the frame changed and needs re-upload).
-   - Call `engine.render()` to get the packed pixel buffer + dimensions.
-   - Blit/upload the buffer to your platform surface (e.g. `wl_shm` in `cyclpaper-wayland`, Qt `QSGTexture` in `cyclpaper-kde`, or a Direct2D/DXGI swapchain on Windows).
-4. Respect `engine.fps_cap()`, `engine.is_paused()`, and `engine.stop_requested()` in your event loop.
+   - Call `engine.advance(dt_secs)` and `engine.render()` to get the packed pixel buffer + dimensions.
+   - Blit/upload the buffer to your platform surface (e.g. `wl_shm` in `cyclpaper-wayland`, top-down 32bpp DIBs in `cyclpaper-windows`, or Qt `QSGTexture` in `cyclpaper-kde`; `cycl_core::render::blit_cover_argb32` provides shared aspect-fill cover scaling).
+4. Respect `engine.fps_cap()`, `engine.is_paused()`, and `engine.should_stop()` in your event loop.
 
 ### Exposing a C ABI (like `cyclpaper-kde`)
 

@@ -18,21 +18,24 @@ flowchart TD
     wayland --> core
     kde["cyclpaper-kde (C-ABI Host + Qt6/QML + CLI Plugin)"] --> ipc
     kde --> core
+    windows["cyclpaper-windows (Win32 Desktop Host)"] --> ipc
+    windows --> core
 ```
 
 | Crate | Responsibilities | Non-Responsibilities |
 | --- | --- | --- |
-| `cycl-core` | Manifest/pack models, indexed PNG codec (`PLTE`/`tRNS`), `Animator`, `PackPlayer`, `Renderer`, `Store` (dir & in-memory ZIP), validator, archive builder, clock scheduling, JSON Schema generation | No OS windowing, no Wayland/KDE/Windows APIs, no sockets/IPC |
-| `cycl-ipc` | Versioned wire protocol (`Request`/`Response`), Unix socket transport (`IpcListener`, `send`), reusable `DaemonEngine`, `WallpaperHost` trait, `PluginMeta` contract | No compositor or GUI toolkits |
+| `cycl-core` | Manifest/pack models, indexed PNG codec (`PLTE`/`tRNS`), `Animator`, `PackPlayer`, `Renderer`, `blit_cover_argb32`, `Store` (dir & in-memory ZIP), validator, archive builder, clock scheduling, JSON Schema generation | No OS windowing, no Wayland/KDE/Windows APIs, no sockets/IPC |
+| `cycl-ipc` | Versioned wire protocol (`Request`/`Response`), cross-platform `AF_UNIX` transport (`IpcListener`, `send`), reusable `DaemonEngine`, `WallpaperHost` trait, `PluginMeta` contract, platform host helpers | No compositor or GUI toolkits |
 | `cycl` | Thin authoring CLI (`play`, `transform`, `render`, `pack`, `validate`) using `winit` + `softbuffer` for `play` | No daemon or IPC code |
-| `cyclpaper` | IPC client CLI + config loader + dynamic `cyclpaper-<name>` plugin discovery/dispatch | No Wayland, KDE, or rendering crates |
+| `cyclpaper` | IPC client CLI + config loader + dynamic `cyclpaper-<name>` plugin discovery/dispatch | No Wayland, KDE, Windows, or rendering crates |
 | `cyclpaper-wayland` | `smithay-client-toolkit` (`wlr-layer-shell` + `wl_shm`) multi-output wallpaper daemon wrapping `DaemonEngine` + `IpcListener` | No CLI subcommand parsing beyond host startup flags |
 | `cyclpaper-kde` | `cdylib` C-ABI host (`libcyclpaper_kde.so`, `include/cyclpaper_kde.h`), Qt6/QML `QQuickItem` (`org.cyclpaper.kde`), Plasma 6 wallpaper package (`org.cyclpaper.wallpaper`), and `cyclpaper-kde` plugin CLI | Does not depend on `wlr-layer-shell` |
+| `cyclpaper-windows` | Windows 10/11 (`Progman`/`WorkerW` + per-monitor top-down 32bpp DIBs) wallpaper daemon wrapping `DaemonEngine` + `IpcListener` | No CLI subcommand parsing beyond host startup flags |
 
 Workspace-wide lints in root [Cargo.toml](../../Cargo.toml):
 
 - `warnings = "deny"`
-- `unsafe_code = "forbid"` (overridden only in `crates/cyclpaper-kde` for the C-ABI boundary)
+- `unsafe_code = "forbid"` (overridden only in `crates/cyclpaper-kde` for the C-ABI boundary and `crates/cyclpaper-windows` for the Win32 FFI boundary)
 - `clippy::all = "deny"`
 
 ---

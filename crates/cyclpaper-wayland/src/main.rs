@@ -1,6 +1,5 @@
 //! `cyclpaper-wayland`: Linux Wayland (`wlr-layer-shell` + `wl_shm`) wallpaper daemon host.
 
-mod scale;
 mod wayland;
 
 use std::path::PathBuf;

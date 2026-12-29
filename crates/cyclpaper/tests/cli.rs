@@ -191,7 +191,7 @@ fn full_ipc_lifecycle_over_unix_socket() {
     assert_eq!(stopped["stopped"], true);
 
     daemon_thread.join().unwrap();
-    assert!(!sock.exists());
+    assert!(!cycl_ipc::socket_exists(&sock));
 }
 
 #[test]
@@ -240,11 +240,12 @@ fn cli_validation_and_error_cases() {
 
 #[test]
 fn dynamic_plugin_discovery_respects_active_flag_and_forwards_global_env() {
-    use std::os::unix::fs::PermissionsExt;
-
     let tmp = tempfile::tempdir().unwrap();
-    let plugin_path = tmp.path().join("cyclpaper-mockde");
-    let script = r#"#!/usr/bin/env sh
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let plugin_path = tmp.path().join("cyclpaper-mockde");
+        let script = r#"#!/usr/bin/env sh
 if [ "$1" = "--cyclpaper-plugin-meta" ]; then
     active="false"
     if [ "$MOCKDE_ACTIVE" = "1" ]; then
@@ -255,10 +256,26 @@ if [ "$1" = "--cyclpaper-plugin-meta" ]; then
 fi
 printf 'args=%s json=%s sock=%s\n' "$*" "$CYCLPAPER_JSON" "$CYCLPAPER_SOCKET"
 "#;
-    std::fs::write(&plugin_path, script).unwrap();
-    let mut perms = std::fs::metadata(&plugin_path).unwrap().permissions();
-    perms.set_mode(0o755);
-    std::fs::set_permissions(&plugin_path, perms).unwrap();
+        std::fs::write(&plugin_path, script).unwrap();
+        let mut perms = std::fs::metadata(&plugin_path).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&plugin_path, perms).unwrap();
+    }
+    #[cfg(windows)]
+    {
+        let plugin_path = tmp.path().join("cyclpaper-mockde.cmd");
+        let script = "@echo off\r\n\
+if \"%~1\"==\"--cyclpaper-plugin-meta\" (\r\n\
+    if \"%MOCKDE_ACTIVE%\"==\"1\" (\r\n\
+        echo {\"name\":\"mockde\",\"about\":\"Mock DE plugin\",\"active\":true}\r\n\
+    ) else (\r\n\
+        echo {\"name\":\"mockde\",\"about\":\"Mock DE plugin\",\"active\":false}\r\n\
+    )\r\n\
+    exit /b 0\r\n\
+)\r\n\
+echo args=%* json=%CYCLPAPER_JSON% sock=%CYCLPAPER_SOCKET%\r\n";
+        std::fs::write(&plugin_path, script).unwrap();
+    }
 
     // 1. Inactive environment: `mockde` is NOT listed in `--help` and is rejected as a subcommand.
     let help_inactive = bin()
@@ -316,4 +333,52 @@ printf 'args=%s json=%s sock=%s\n' "$*" "$CYCLPAPER_JSON" "$CYCLPAPER_SOCKET"
         String::from_utf8_lossy(&invoke_active.stdout).trim(),
         "args=hello --flag json=1 sock=/tmp/custom.sock"
     );
+}
+
+#[test]
+fn daemon_foreground_forwards_flags_to_custom_host() {
+    let tmp = tempfile::tempdir().unwrap();
+    let sock = tmp.path().join("daemon.sock");
+    #[cfg(unix)]
+    let host_path = {
+        use std::os::unix::fs::PermissionsExt;
+        let p = tmp.path().join("mock-host");
+        std::fs::write(&p, "#!/usr/bin/env sh\nprintf '%s\n' \"$*\"\n").unwrap();
+        let mut perms = std::fs::metadata(&p).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&p, perms).unwrap();
+        p
+    };
+    #[cfg(windows)]
+    let host_path = {
+        let p = tmp.path().join("mock-host.cmd");
+        std::fs::write(&p, "@echo off\r\necho %*\r\n").unwrap();
+        p
+    };
+
+    let out = bin()
+        .env("CYCLPAPER_HOST", &host_path)
+        .args([
+            "--socket",
+            sock.to_str().unwrap(),
+            "daemon",
+            "--foreground",
+            "--variant",
+            "dusk",
+            "--fps-cap",
+            "30",
+            "--pause-on-fullscreen",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("--variant dusk"), "stdout={stdout}");
+    assert!(stdout.contains("--fps-cap 30"), "stdout={stdout}");
+    assert!(stdout.contains("--pause-on-fullscreen"), "stdout={stdout}");
+    assert!(stdout.contains(sock.to_str().unwrap()), "stdout={stdout}");
 }

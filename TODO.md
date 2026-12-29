@@ -19,6 +19,7 @@ This file tracks remaining work for **cyclpaper**. For current usage, format spe
 - [x] `cyclpaper`: IPC controller CLI (`daemon`, `apply`, `set`, `clock`, `status`, `reload`, `stop`), `$XDG_CONFIG_HOME/cyclpaper/config.json`, and dynamic `cyclpaper-<name>` plugin discovery.
 - [x] `cyclpaper-wayland`: Linux `wlr-layer-shell` + `wl_shm` wallpaper daemon host and example `systemd --user` unit.
 - [x] `cyclpaper-kde`: native KDE Plasma 6 wallpaper plugin (`libcyclpaper_kde.so`, Qt6/QML `org.cyclpaper.kde`, `org.cyclpaper.wallpaper` Plasma package) and `cyclpaper kde install|uninstall|status` plugin CLI.
+- [x] `cyclpaper-windows`: Windows 10/11 desktop wallpaper host (`Progman`/`WorkerW` + Windows 11 24H2+ `RaisedDesktop` support, per-monitor DIB blitting, fullscreen occlusion detection, and cross-platform `cyclpaper daemon` + `AF_UNIX` IPC).
 - [x] Canvas Cycle & Worlds fetch/convert script (`examples/fetch-canvascycle.py`).
 
 ---
@@ -34,5 +35,4 @@ This file tracks remaining work for **cyclpaper**. For current usage, format spe
 ### Wallpaper Hosts
 
 - [ ] **GPU LUT / shader presentation (`cyclpaper-wayland`)**: optional GPU-backed palette lookup to reduce CPU/memory bandwidth on high-DPI multi-monitor setups while keeping `wl_shm` as a fallback.
-- [ ] **Windows wallpaper host (`cyclpaper-windows`)**: dedicated crate wrapping `cycl-core` + `cycl-ipc` without introducing platform `#[cfg]` branches into core crates.
 - [ ] **Resume / timezone-change hooks**: ship an example `systemd` timer and sleep/resume trigger pairing with `cyclpaper clock` for automatic wall-clock resync.

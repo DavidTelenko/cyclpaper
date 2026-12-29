@@ -1,6 +1,7 @@
-//! Unix domain socket transport (newline-delimited JSON).
+//! AF_UNIX domain socket transport (newline-delimited JSON) for Unix and Windows 10+.
 
 use std::io::{BufRead, BufReader, Read, Write};
+#[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,6 +10,8 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use thiserror::Error;
+#[cfg(windows)]
+use uds_windows::{UnixListener, UnixStream};
 
 use crate::daemon::WallpaperHost;
 use crate::protocol::{
@@ -40,27 +43,71 @@ pub enum IpcError {
     VersionMismatch { expected: u32, got: u32 },
 }
 
-/// Default IPC socket path: `$XDG_RUNTIME_DIR/cyclpaper.sock`, falling back to `/tmp/cyclpaper.sock`.
+/// Returns `true` if a filesystem socket entry currently exists at `path`.
+///
+/// Uses `symlink_metadata` so Windows `AF_UNIX` reparse points are detected reliably without
+/// attempting to follow them.
+pub fn socket_exists(path: &Path) -> bool {
+    path.symlink_metadata().is_ok()
+}
+
+/// Default IPC socket path:
+/// - Unix: `$XDG_RUNTIME_DIR/cyclpaper.sock`, falling back to `/tmp/cyclpaper.sock`.
+/// - Windows: `$XDG_RUNTIME_DIR/cyclpaper.sock`, else `%LOCALAPPDATA%\cyclpaper\cyclpaper.sock`,
+///   falling back to `%TEMP%\cyclpaper.sock`.
 pub fn default_socket_path() -> PathBuf {
     if let Ok(dir) = std::env::var("XDG_RUNTIME_DIR")
         && !dir.is_empty()
     {
         return PathBuf::from(dir).join("cyclpaper.sock");
     }
-    PathBuf::from("/tmp/cyclpaper.sock")
+    #[cfg(windows)]
+    {
+        if let Ok(dir) = std::env::var("LOCALAPPDATA")
+            && !dir.is_empty()
+        {
+            return PathBuf::from(dir).join("cyclpaper").join("cyclpaper.sock");
+        }
+        std::env::temp_dir().join("cyclpaper.sock")
+    }
+    #[cfg(not(windows))]
+    {
+        PathBuf::from("/tmp/cyclpaper.sock")
+    }
 }
 
-/// Default config path: `$XDG_CONFIG_HOME/cyclpaper/config.json` or `$HOME/.config/cyclpaper/config.json`.
+/// Default config path:
+/// - `$XDG_CONFIG_HOME/cyclpaper/config.json`
+/// - Windows: `%APPDATA%\cyclpaper\config.json` or `%USERPROFILE%\.config\cyclpaper\config.json`
+/// - Unix: `$HOME/.config/cyclpaper/config.json`
 pub fn default_config_path() -> PathBuf {
     if let Ok(dir) = std::env::var("XDG_CONFIG_HOME")
         && !dir.is_empty()
     {
-        return PathBuf::from(dir).join("cyclpaper/config.json");
+        return PathBuf::from(dir).join("cyclpaper").join("config.json");
+    }
+    #[cfg(windows)]
+    if let Ok(dir) = std::env::var("APPDATA")
+        && !dir.is_empty()
+    {
+        return PathBuf::from(dir).join("cyclpaper").join("config.json");
     }
     if let Ok(home) = std::env::var("HOME")
         && !home.is_empty()
     {
-        return PathBuf::from(home).join(".config/cyclpaper/config.json");
+        return PathBuf::from(home)
+            .join(".config")
+            .join("cyclpaper")
+            .join("config.json");
+    }
+    #[cfg(windows)]
+    if let Ok(profile) = std::env::var("USERPROFILE")
+        && !profile.is_empty()
+    {
+        return PathBuf::from(profile)
+            .join(".config")
+            .join("cyclpaper")
+            .join("config.json");
     }
     PathBuf::from("cyclpaper.json")
 }
@@ -133,7 +180,7 @@ type Pending = (Request, mpsc::SyncSender<Response>);
 /// Removing the socket file and joining the accept thread happens automatically on [`Drop`].
 pub struct IpcListener {
     path: PathBuf,
-    rx: mpsc::Receiver<Pending>,
+    rx: Option<mpsc::Receiver<Pending>>,
     shutdown: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -144,7 +191,7 @@ impl IpcListener {
     where
         F: Fn() + Send + 'static,
     {
-        if path.exists() {
+        if socket_exists(path) {
             match UnixStream::connect(path) {
                 Ok(_) => {
                     return Err(IpcError::AlreadyRunning {
@@ -195,14 +242,20 @@ impl IpcListener {
                                 ),
                             },
                             Ok(env) => {
-                                let (reply_tx, reply_rx) = mpsc::sync_channel(1);
-                                if tx.send((env.request, reply_tx)).is_err() {
-                                    break;
+                                if shutdown_bg.load(Ordering::Acquire) {
+                                    Response::Err {
+                                        message: "daemon shutting down".into(),
+                                    }
+                                } else {
+                                    let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+                                    if tx.send((env.request, reply_tx)).is_err() {
+                                        break;
+                                    }
+                                    on_wake();
+                                    reply_rx.recv().unwrap_or(Response::Err {
+                                        message: "daemon shutting down".into(),
+                                    })
                                 }
-                                on_wake();
-                                reply_rx.recv().unwrap_or(Response::Err {
-                                    message: "daemon shutting down".into(),
-                                })
                             }
                             Err(e) => Response::Err {
                                 message: format!("invalid request JSON: {e}"),
@@ -227,7 +280,7 @@ impl IpcListener {
 
         Ok(Self {
             path: path.to_path_buf(),
-            rx,
+            rx: Some(rx),
             shutdown,
             thread: Some(thread),
         })
@@ -239,8 +292,11 @@ impl IpcListener {
 
     /// Processes all currently queued IPC requests against `host`, returning how many ran.
     pub fn drain(&self, host: &mut impl WallpaperHost) -> usize {
+        let Some(rx) = &self.rx else {
+            return 0;
+        };
         let mut count = 0;
-        while let Ok((req, reply)) = self.rx.try_recv() {
+        while let Ok((req, reply)) = rx.try_recv() {
             let resp = host.handle(req);
             let _ = reply.send(resp);
             count += 1;
@@ -252,6 +308,10 @@ impl IpcListener {
 impl Drop for IpcListener {
     fn drop(&mut self) {
         self.shutdown.store(true, Ordering::Release);
+        // Drop the receiver before joining so any in-flight request waiting on `reply_rx.recv()`
+        // (such as a client polling `Status` right after `Stop`) unblocks immediately instead of
+        // deadlocking `handle.join()`.
+        drop(self.rx.take());
         // Unblock `listener.incoming()` cleanly.
         let _ = UnixStream::connect(&self.path);
         if let Some(handle) = self.thread.take() {
@@ -309,6 +369,33 @@ mod tests {
         assert!(matches!(st, Response::Ok { .. }));
         assert_eq!(stop, Response::Stopping);
         drop(listener);
-        assert!(!sock.exists(), "socket file should be removed on drop");
+        assert!(
+            !socket_exists(&sock),
+            "socket file should be removed on drop"
+        );
+    }
+
+    #[test]
+    fn drop_does_not_deadlock_with_undrained_in_flight_request() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sock = tmp.path().join("shutdown-race.sock");
+        let (wake_tx, wake_rx) = mpsc::channel();
+        let listener = IpcListener::bind(&sock, move || {
+            let _ = wake_tx.send(());
+        })
+        .unwrap();
+
+        let sock_client = sock.clone();
+        let client = std::thread::spawn(move || send(&sock_client, Request::Status));
+
+        // Wait until the background accept thread has queued the request and is blocked waiting
+        // for a reply that will never be drained.
+        wake_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+
+        // Dropping the listener must unblock the worker thread, reply cleanly, and remove the file.
+        drop(listener);
+        assert!(!socket_exists(&sock));
+        let reply = client.join().unwrap().unwrap();
+        assert!(matches!(reply, Response::Err { .. }));
     }
 }

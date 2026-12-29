@@ -1,4 +1,5 @@
-//! Optional user configuration file (`$XDG_CONFIG_HOME/cyclpaper/config.json`).
+//! Optional user configuration file (`$XDG_CONFIG_HOME/cyclpaper/config.json` or
+//! `%APPDATA%\cyclpaper\config.json`).
 
 use std::path::{Path, PathBuf};
 

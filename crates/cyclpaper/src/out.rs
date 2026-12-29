@@ -17,10 +17,10 @@ pub struct GlobalArgs {
     /// Print debug details on stderr.
     #[arg(long, global = true)]
     pub verbose: bool,
-    /// Override config path (defaults to XDG config).
+    /// Override config path (defaults to XDG / AppData config).
     #[arg(long, global = true)]
     pub config: Option<PathBuf>,
-    /// Override IPC socket path [default: $XDG_RUNTIME_DIR/cyclpaper.sock].
+    /// Override IPC socket path (defaults to platform runtime socket).
     #[arg(long, global = true)]
     pub socket: Option<PathBuf>,
 }

@@ -5,6 +5,7 @@ Complete command reference for the **cyclpaper** binaries:
 - `cycl` — offline authoring, conversion, validation, packaging, rendering, and preview CLI.
 - `cyclpaper` — wallpaper daemon controller CLI (IPC client + dynamic `cyclpaper-<name>` plugin loader).
 - `cyclpaper-wayland` — Linux Wayland (`wlr-layer-shell` + `wl_shm`) wallpaper daemon host.
+- `cyclpaper-windows` — Windows 10/11 (`Progman`/`WorkerW` + per-monitor DIB) wallpaper daemon host.
 - `cyclpaper-kde` — KDE Plasma 6 native wallpaper plugin CLI (exposed as `cyclpaper kde` inside KDE sessions).
 
 See [docs/user/getting-started.md](docs/user/getting-started.md) for walkthroughs and [docs/user/authoring-scenes.md](docs/user/authoring-scenes.md) for scene and pack formats.
@@ -18,8 +19,8 @@ See [docs/user/getting-started.md](docs/user/getting-started.md) for walkthrough
 | `--json`          |  yes   |     yes     | Emit machine-readable JSON on `stdout`                                   |
 | `--quiet`         |  yes   |     yes     | Suppress non-error output (conflicts with `--verbose`)                   |
 | `--verbose`       |  yes   |     yes     | Print debug diagnostics on `stderr`                                      |
-| `--config <PATH>` |   no   |     yes     | Override config file path (default: `$XDG_CONFIG_HOME/cyclpaper/config.json`) |
-| `--socket <PATH>` |   no   |     yes     | Override IPC Unix socket path (default: `$XDG_RUNTIME_DIR/cyclpaper.sock`) |
+| `--config <PATH>` |   no   |     yes     | Override config file path (default: `$XDG_CONFIG_HOME/cyclpaper/config.json` or `%APPDATA%\cyclpaper\config.json`) |
+| `--socket <PATH>` |   no   |     yes     | Override IPC socket path (default: `$XDG_RUNTIME_DIR/cyclpaper.sock` or `%LOCALAPPDATA%\cyclpaper\cyclpaper.sock`) |
 
 ---
 
@@ -105,11 +106,11 @@ Checks enforced:
 
 ## 2. `cyclpaper` — Wallpaper Daemon Controller
 
-Thin IPC client communicating with the active wallpaper host (`cyclpaper-wayland` or the KDE Plasma `cyclpaper-kde` plugin) over a Unix domain socket using newline-delimited versioned JSON (`cycl-ipc`).
+Thin IPC client communicating with the active wallpaper host (`cyclpaper-wayland`, `cyclpaper-windows`, or the KDE Plasma `cyclpaper-kde` plugin) over an `AF_UNIX` domain socket using newline-delimited versioned JSON (`cycl-ipc`).
 
 ### `cyclpaper daemon`
 
-Spawns the Wayland wallpaper host (`cyclpaper-wayland`, or the binary in `CYCLPAPER_HOST`). On KDE Plasma 6, you do **not** run `cyclpaper daemon` — `plasmashell` hosts `cyclpaper-kde` directly and listens on the same IPC socket.
+Spawns the platform wallpaper host (`cyclpaper-wayland` on Unix, `cyclpaper-windows.exe` on Windows, or the binary in `CYCLPAPER_HOST`). On KDE Plasma 6, you do **not** run `cyclpaper daemon` — `plasmashell` hosts `cyclpaper-kde` directly and listens on the same IPC socket.
 
 ```text
 cyclpaper daemon [OPTIONS]
@@ -118,7 +119,7 @@ cyclpaper daemon [OPTIONS]
   --variant <NAME>           Initial variant override
   --fps-cap <INT>            Maximum presentation FPS [default: config or 60]
   --pause-on-fullscreen      Suspend cycling ticks when occluded
-  --foreground               Keep attached to terminal (recommended for systemd)
+  --foreground               Keep attached to terminal (useful for systemd, Task Scheduler, or debugging)
 ```
 
 ### `cyclpaper apply`
@@ -223,18 +224,18 @@ cyclpaper kde status [OPTIONS]
 
 ---
 
-## 4. Direct Host Invocation (`cyclpaper-wayland`)
+## 4. Direct Host Invocation (`cyclpaper-wayland` / `cyclpaper-windows`)
 
-Normally launched via `cyclpaper daemon`, but `cyclpaper-wayland` can also be invoked directly:
+Normally launched via `cyclpaper daemon`, but `cyclpaper-wayland` (Linux) and `cyclpaper-windows` (Windows) share identical startup flags and can also be invoked directly:
 
 ```text
-cyclpaper-wayland [OPTIONS]
+cyclpaper-wayland | cyclpaper-windows [OPTIONS]
   --pack <PATH>              Initial pack directory or .cycl archive (conflicts with --scene)
   --scene <PATH>             Initial standalone scene manifest (conflicts with --pack)
   --variant <NAME>           Initial variant override
-  --socket <PATH>            IPC socket path [default: $XDG_RUNTIME_DIR/cyclpaper.sock]
+  --socket <PATH>            IPC socket path [default: $XDG_RUNTIME_DIR/cyclpaper.sock or %LOCALAPPDATA%\cyclpaper\cyclpaper.sock]
   --fps-cap <INT>            Maximum presentation FPS [default: 60]
-  --pause-on-fullscreen      Suspend ticks when compositor withholds frame callbacks
+  --pause-on-fullscreen      Suspend ticks when occluded by fullscreen windows
   --quiet                    Suppress non-error logs (conflicts with --verbose)
   --verbose                  Print debug diagnostics on stderr
 ```

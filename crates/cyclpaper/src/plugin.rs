@@ -2,14 +2,13 @@
 
 use std::collections::HashSet;
 use std::ffi::OsString;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
 use anyhow::{Context, Result};
 use cycl_ipc::{
     ENV_JSON, ENV_QUIET, ENV_SOCKET, ENV_VERBOSE, PLUGIN_META_FLAG, PLUGIN_PATH_ENV, PluginMeta,
-    SHOW_ALL_PLUGINS_ENV,
+    SHOW_ALL_PLUGINS_ENV, is_executable_file, plugin_filename_suffix,
 };
 
 use crate::out::GlobalArgs;
@@ -28,13 +27,6 @@ fn is_valid_suffix(s: &str) -> bool {
     !s.is_empty()
         && s.bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
-}
-
-fn is_executable_file(path: &Path) -> bool {
-    let Ok(meta) = std::fs::metadata(path) else {
-        return false;
-    };
-    meta.is_file() && (meta.permissions().mode() & 0o111 != 0)
 }
 
 fn search_dirs() -> Vec<PathBuf> {
@@ -90,10 +82,10 @@ pub fn discover_active() -> Vec<DiscoveredPlugin> {
             let Some(fname_str) = fname.to_str() else {
                 continue;
             };
-            let Some(suffix) = fname_str.strip_prefix("cyclpaper-") else {
+            let Some(suffix) = plugin_filename_suffix(fname_str) else {
                 continue;
             };
-            if !is_valid_suffix(suffix) || !seen_files.insert(fname_str.to_owned()) {
+            if !is_valid_suffix(suffix) || !seen_files.insert(suffix.to_owned()) {
                 continue;
             }
             let path = entry.path();

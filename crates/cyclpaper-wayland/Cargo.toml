@@ -9,9 +9,11 @@ rust-version.workspace = true
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
-ctrlc = { version = "3.4", features = ["termination"] }
 cycl-core.workspace = true
 cycl-ipc.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+ctrlc = { version = "3.4", features = ["termination"] }
 smithay-client-toolkit = { version = "0.20", default-features = false, features = ["calloop"] }
 
 [lints]

@@ -1,6 +1,6 @@
 # Getting Started with cyclpaper
 
-This guide covers building **cyclpaper**, previewing scenes locally, and running animated color-cycling wallpapers on Linux (Wayland `wlr-layer-shell` compositors and KDE Plasma 6).
+This guide covers building **cyclpaper**, previewing scenes locally, and running animated color-cycling wallpapers on Linux (Wayland `wlr-layer-shell` compositors and KDE Plasma 6) and Windows 10/11.
 
 ---
 
@@ -20,10 +20,11 @@ This produces the binaries in `target/release/`:
 
 - `cycl` — authoring, conversion, validation, rendering, and preview CLI
 - `cyclpaper` — wallpaper daemon controller CLI
-- `cyclpaper-wayland` — Wayland `wlr-layer-shell` wallpaper host
+- `cyclpaper-wayland` — Linux Wayland `wlr-layer-shell` wallpaper host
+- `cyclpaper-windows` — Windows 10/11 desktop wallpaper host
 - `cyclpaper-kde` + `libcyclpaper_kde.so` — KDE Plasma 6 native plugin CLI and shared library
 
-Optionally install them onto your `$PATH` (for example, `/usr/local/bin` or `~/.local/bin`), keeping `cyclpaper`, `cyclpaper-wayland`, and `cyclpaper-kde` in the same directory so `cyclpaper` discovers the host and plugins automatically.
+Optionally install them onto your `$PATH` (for example, `/usr/local/bin`, `~/.local/bin`, or a folder on your Windows `PATH`), keeping `cyclpaper` in the same directory as its platform host (`cyclpaper-wayland` / `cyclpaper-windows.exe`) and plugins so `cyclpaper` discovers them automatically.
 
 ---
 
@@ -192,7 +193,34 @@ cyclpaper kde uninstall
 
 ---
 
-## 5. Troubleshooting
+## 5. Running on Windows 10 & Windows 11
+
+`cyclpaper-windows` embeds per-monitor animated wallpaper surfaces behind the Windows desktop icons (`Progman`/`WorkerW` on Windows 10 & Windows 11 <= 23H2, and layered `Progman` child Z-order on Windows 11 24H2+), supports multi-monitor DPI scaling and hotplug, detects fullscreen occlusion when `--pause-on-fullscreen` is set, and restores your static desktop wallpaper cleanly on shutdown.
+
+### Start & Control
+
+```powershell
+# Launch cyclpaper-windows.exe detached in the background
+.\target\release\cyclpaper.exe daemon --pack examples\canvascycle\jungle_waterfall_clear --pause-on-fullscreen
+
+# Or run attached to the terminal for live diagnostics
+.\target\release\cyclpaper.exe daemon --foreground --verbose --pack examples\canvascycle\jungle_waterfall_clear
+
+# Control it at runtime (identical commands to Linux)
+.\target\release\cyclpaper.exe status
+.\target\release\cyclpaper.exe apply --variant dusk --transition 4s
+.\target\release\cyclpaper.exe clock --watch 60000
+.\target\release\cyclpaper.exe stop
+```
+
+On Windows, default paths are:
+
+- **Config file:** `%APPDATA%\cyclpaper\config.json` (overridable via `--config` or `XDG_CONFIG_HOME`)
+- **IPC socket:** `%LOCALAPPDATA%\cyclpaper\cyclpaper.sock` (overridable via `--socket` or `XDG_RUNTIME_DIR`)
+
+---
+
+## 6. Troubleshooting
 
 - **`cyclpaper kde` does not appear in `cyclpaper --help`:** `cyclpaper-kde` only activates when `XDG_CURRENT_DESKTOP` contains `KDE` or `KDE_FULL_SESSION` is set. Make sure `cyclpaper-kde` is in the same directory as `cyclpaper` (or on `$PATH` / `CYCLPAPER_PLUGIN_PATH`). You can inspect inactive plugins with `CYCLPAPER_SHOW_ALL_PLUGINS=1 cyclpaper --help`.
 - **Connection refused on `cyclpaper status`:** Verify the daemon (or Plasma wallpaper plugin) is running and check the socket path with `--verbose`. Default socket is `$XDG_RUNTIME_DIR/cyclpaper.sock`.

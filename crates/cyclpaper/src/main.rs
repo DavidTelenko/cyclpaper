@@ -1,4 +1,4 @@
-//! `cyclpaper`: wallpaper daemon controller CLI (IPC client only; no Wayland crates).
+//! `cyclpaper`: wallpaper daemon controller CLI (IPC client only; no compositor/OS windowing crates).
 
 mod config;
 mod out;
@@ -14,7 +14,8 @@ use clap::{Arg, Args, CommandFactory, FromArgMatches, Parser, Subcommand, ValueE
 use cycl_core::{BlendMode, Bundle, schedule};
 use cycl_ipc::{
     ApplyRequest, ClockTickRequest, ReloadRequest, Request, Response, SetRequest, StatusSnapshot,
-    local_clock_now, parse_clock_or_iso8601, send, send_with_timeout,
+    configure_detached_daemon, default_host_binary, local_clock_now, parse_clock_or_iso8601, send,
+    send_with_timeout, socket_exists,
 };
 
 use crate::config::Config;
@@ -34,7 +35,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Spawn or attach to the platform wallpaper daemon (`cyclpaper-wayland`).
+    /// Spawn or attach to the platform wallpaper daemon (`cyclpaper-wayland` or `cyclpaper-windows`).
     Daemon(DaemonArgs),
     /// Switch active pack/scene or variant with optional transition and override policy.
     Apply(ApplyArgs),
@@ -67,7 +68,7 @@ struct DaemonArgs {
     /// Suspend cycling ticks when occluded.
     #[arg(long)]
     pause_on_fullscreen: bool,
-    /// Keep attached to terminal (default for systemd).
+    /// Keep attached to terminal (useful for systemd, Task Scheduler, or debugging).
     #[arg(long)]
     foreground: bool,
 }
@@ -182,15 +183,16 @@ fn resolve_host_binary() -> PathBuf {
     {
         return PathBuf::from(custom);
     }
+    let default_bin = default_host_binary();
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
     {
-        let sibling = dir.join("cyclpaper-wayland");
+        let sibling = dir.join(default_bin);
         if sibling.is_file() {
             return sibling;
         }
     }
-    PathBuf::from("cyclpaper-wayland")
+    PathBuf::from(default_bin)
 }
 
 fn run_daemon(
@@ -244,6 +246,7 @@ fn run_daemon(
     if !global.verbose {
         cmd.stdout(Stdio::null()).stderr(Stdio::null());
     }
+    configure_detached_daemon(&mut cmd);
     let mut child = cmd
         .spawn()
         .with_context(|| format!("failed to spawn `{}`", host_bin.display()))?;
@@ -447,8 +450,9 @@ fn run_stop(global: &GlobalArgs, socket: &Path, args: StopArgs) -> Result<ExitCo
     }
 
     let deadline = Instant::now() + args.timeout;
-    while socket.exists() && Instant::now() < deadline {
-        if send_with_timeout(socket, Request::Status, Duration::from_millis(100)).is_err() {
+    while socket_exists(socket) && Instant::now() < deadline {
+        let _ = send_with_timeout(socket, Request::Status, Duration::from_millis(100));
+        if !socket_exists(socket) {
             break;
         }
         std::thread::sleep(Duration::from_millis(25));
