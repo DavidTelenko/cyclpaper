@@ -15,14 +15,14 @@ This file tracks remaining work for **cyclpaper**. For current usage, format spe
 
 ## Completed
 
-- [x] `cycl-core`: indexed PNG (`PLTE`/`tRNS`) codec, palette rotation (`standard` & `blend`), variant crossfading (`PackPlayer`), clock scheduling (`ResolvedPlan`), in-memory `.cycl` archive reader/builder with path-traversal protection, structural validator, JSON Schemas (`schemas/`), and Criterion frame benchmarks.
-- [x] `cycl`: `play` (interactive window + overlay UI), `transform` (`canvascycle` & `worlds` with `--remap`), `render` (APNG), `pack`, and `validate`.
+- [x] `cycl-core`: indexed PNG (`PLTE`/`tRNS`) codec, palette rotation (`forward`/`reverse`/`pingpong`, `standard` & `blend`), variant crossfading (`PackPlayer` with palette-space fast path and pixel-space fallback), incremental animated-run `Renderer`, clock scheduling (`ResolvedPlan`), in-memory `.cycl` archive reader/builder with path-traversal and symlink-escape protection, structural validator, JSON Schemas (`schemas/`), and Criterion frame benchmarks.
+- [x] `cycl`: `play` (interactive window + overlay UI + keyboard shortcuts), `transform` (`canvascycle` & `worlds` with `--remap`), `render` (APNG), `pack` (including nested `.cycl` flattening), and `validate` (`--strict`, `--check-images`).
 - [x] `cycl-ipc`: versioned newline-delimited JSON wire protocol over `AF_UNIX`, `DaemonEngine`, `WallpaperHost` trait, and `PluginMeta` dynamic plugin contract.
 - [x] `cyclpaper`: IPC controller CLI (`daemon`, `apply`, `set`, `clock`, `status`, `reload`, `stop`), `$XDG_CONFIG_HOME/cyclpaper/config.json`, and dynamic `cyclpaper-<name>` plugin discovery.
-- [x] `cyclpaper-wayland`: Linux `wlr-layer-shell` + `wl_shm` wallpaper daemon host and example `systemd --user` unit.
-- [x] `cyclpaper-kde`: native KDE Plasma 6 wallpaper plugin (`libcyclpaper_kde.so`, Qt6/QML `org.cyclpaper.kde`, `org.cyclpaper.wallpaper` Plasma package) and `cyclpaper kde install|uninstall|status` plugin CLI.
+- [x] `cyclpaper-wayland`: Linux `wlr-layer-shell` + `wl_shm` multi-output wallpaper daemon host and example `systemd --user` unit (`examples/systemd/cyclpaper.service`).
+- [x] `cyclpaper-kde`: native KDE Plasma 6 wallpaper plugin (`libcyclpaper_kde.so`, Qt6/QML `org.cyclpaper.kde` with window visibility/occlusion tracking and optional Qt6 C++ regression tests, `org.cyclpaper.wallpaper` Plasma package + configuration UI) and `cyclpaper kde install|uninstall|status` plugin CLI.
 - [x] `cyclpaper-windows`: Windows 10/11 desktop wallpaper host (`Progman`/`WorkerW` + Windows 11 24H2+ `RaisedDesktop` support, per-monitor DIB blitting, fullscreen occlusion detection, and cross-platform `cyclpaper daemon` + `AF_UNIX` IPC).
-- [x] Canvas Cycle & Worlds fetch/convert script (`examples/fetch-canvascycle.py`).
+- [x] Tooling, docs & CI: Python 3 Canvas Cycle & Worlds fetch/convert script (`examples/fetch-canvascycle.py`), user & developer guides (`docs/`), GitHub Actions CI (`.github/workflows/ci.yml`: `rustfmt`, `clippy`, workspace & doc tests, `cargo doc`), and automated GitHub Wiki sync (`.github/workflows/sync-wiki.yml` + `scripts/sync-wiki.py`).
 
 ---
 
@@ -37,4 +37,9 @@ This file tracks remaining work for **cyclpaper**. For current usage, format spe
 ### Wallpaper Hosts
 
 - [ ] **GPU LUT / shader presentation (`cyclpaper-wayland`)**: optional GPU-backed palette lookup to reduce CPU/memory bandwidth on high-DPI multi-monitor setups while keeping `wl_shm` as a fallback.
+- [ ] **Multi-monitor IPC synchronization (`cyclpaper-kde`)**: broadcast IPC commands (`apply`, `clock`, `set`, `reload`) across all Plasma outputs instead of only the primary instance owning the socket.
 - [ ] **Resume / timezone-change hooks**: ship an example `systemd` timer and sleep/resume trigger pairing with `cyclpaper clock` for automatic wall-clock resync.
+
+### CI & Testing
+
+- [ ] **KDE Plasma Qt6 C++ tests in CI**: run `cyclpaper-kde`'s optional `CYCLPAPER_BUILD_TESTS` CTest suite in GitHub Actions alongside the Rust workspace checks.
