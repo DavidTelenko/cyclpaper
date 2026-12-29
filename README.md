@@ -77,7 +77,8 @@ See [Getting Started](docs/user/getting-started.md) for full setup instructions,
 
 ### User Guides
 
-- [Getting Started](docs/user/getting-started.md) — building, previewing, Wayland & KDE Plasma 6 wallpaper setup, `systemd --user`, and `config.json`
+- [Getting Started](docs/user/getting-started.md) — building, previewing, Wayland, KDE Plasma 6, and Windows wallpaper setup
+- [Startup & Autostart](docs/user/autostart.md) — launching the wallpaper worker at login on Linux (`systemd --user`, compositors, KDE) and Windows (Task Scheduler, Startup folder)
 - [Authoring Scenes & Packs](docs/user/authoring-scenes.md) — format reference (`manifest.json`, `pack.json`, `.cycl`), converting legacy scenes, validation, and APNG rendering
 - [CLI Reference](CLI.md) — every command, flag, configuration key, and environment variable
 

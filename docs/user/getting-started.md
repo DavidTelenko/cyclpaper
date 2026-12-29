@@ -49,13 +49,13 @@ Hover the mouse cursor inside the window to reveal the **settings cogwheel** in 
 
 Keyboard shortcuts:
 
-| Key | Action |
-| --- | --- |
-| `Space` | Play / pause |
-| `B` | Toggle cycle blend (`standard` ↔ `blend`) |
-| `V` | Toggle variant blend |
-| `Left` / `Right` | Previous / next variant |
-| `Esc` / `Q` | Quit |
+| Key              | Action                                    |
+| ---------------- | ----------------------------------------- |
+| `Space`          | Play / pause                              |
+| `B`              | Toggle cycle blend (`standard` ↔ `blend`) |
+| `V`              | Toggle variant blend                      |
+| `Left` / `Right` | Previous / next variant                   |
+| `Esc` / `Q`      | Quit                                      |
 
 You can also pass flags such as `--variant dusk`, `--speed 1.5`, `--fps-cap 60`, `--no-variant-blend`, or `--fullscreen`. See [CLI.md](../../CLI.md#cycl-play) for all options.
 
@@ -217,6 +217,8 @@ On Windows, default paths are:
 
 - **Config file:** `%APPDATA%\cyclpaper\config.json` (overridable via `--config` or `XDG_CONFIG_HOME`)
 - **IPC socket:** `%LOCALAPPDATA%\cyclpaper\cyclpaper.sock` (overridable via `--socket` or `XDG_RUNTIME_DIR`)
+
+For automatic startup at login on Linux (`systemd --user`, compositor autostart, KDE) and Windows (Task Scheduler, Startup folder), see [Startup & Autostart](autostart.md).
 
 ---
 

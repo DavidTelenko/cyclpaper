@@ -4,7 +4,8 @@ This file tracks remaining work for **cyclpaper**. For current usage, format spe
 
 - [README.md](README.md) — project overview and quick start
 - [CLI.md](CLI.md) — full CLI reference (`cycl`, `cyclpaper`, plugins)
-- [docs/user/getting-started.md](docs/user/getting-started.md) — installation, Wayland & KDE Plasma 6 setup
+- [docs/user/getting-started.md](docs/user/getting-started.md) — installation, Wayland, KDE Plasma 6, and Windows setup
+- [docs/user/autostart.md](docs/user/autostart.md) — starting the wallpaper worker at login on Linux and Windows
 - [docs/user/authoring-scenes.md](docs/user/authoring-scenes.md) — scene/pack format, conversion, validation, packaging
 - [docs/dev/architecture.md](docs/dev/architecture.md) — workspace architecture, rendering pipeline, invariants
 - [docs/dev/extending.md](docs/dev/extending.md) — IPC protocol, writing hosts and CLI plugins
