@@ -22,8 +22,8 @@ use crate::{Error, Result};
 
 pub use mask::{MaskLabel, SnappedMask, resize_nearest_rgb, snap_mask};
 pub use palette::{
-    AllocatedEffect, PaletteLayout, RGB_STATIC_DEFAULT, RampSample, allocate_layout, build_ramp,
-    hue_degrees, luminance, quantize_rgb, weighted_rgb_dist_sq,
+    AllocatedEffect, PaletteLayout, RGB_STATIC_DEFAULT, RampSample, TonalBand, allocate_layout,
+    build_ramp, build_tonal_bands, hue_degrees, luminance, quantize_rgb, weighted_rgb_dist_sq,
 };
 pub use prepass::apply_prepass;
 
@@ -35,6 +35,8 @@ pub const DEFAULT_MIN_STATIC_SLOTS: usize = 16;
 pub const DEFAULT_ERODE_BORDER: u8 = 1;
 /// Default spatial wave period (in pixels) for `flow_y` / `flow_x` ramps.
 pub const DEFAULT_FLOW_WAVELENGTH: f32 = 24.0;
+/// Default luminance shimmer amplitude for tonally-bounded multi-band cycles (`0.18` ≈ ±18 luma).
+pub const DEFAULT_SHIMMER: f32 = 0.18;
 
 /// RGB color used to identify a semantic region in a mask image.
 ///
@@ -188,6 +190,14 @@ pub struct EffectSpec {
     /// Optional wave period in pixels for `flow_y` / `flow_x` spatial phase mapping.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wavelength: Option<f32>,
+    /// Optional number of tonal sub-bands (`1` = single ramp, `2..=8` = Mark Ferrari style
+    /// tonally-bounded shimmer sub-cycles). When omitted, high-contrast `luminance`/`hue`
+    /// regions automatically split into tonal bands to avoid dark/bright inversion.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bands: Option<u8>,
+    /// Optional luminance shimmer amplitude in `[0.05, 1.0]` for multi-band shimmer waves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shimmer: Option<f32>,
 }
 
 /// Global defaults applied to mask snapping, palette budgeting, and quantization.
@@ -295,28 +305,34 @@ pub fn default_effects() -> Vec<EffectSpec> {
             tolerance: None,
             dither: None,
             wavelength: None,
+            bands: Some(1),
+            shimmer: None,
         },
         EffectSpec {
             color: MaskColor::POOLS,
             name: "pools".to_owned(),
-            slots: 16,
-            rate_hz: 4.0,
-            mode: CycleMode::Pingpong,
+            slots: 24,
+            rate_hz: 4.5,
+            mode: CycleMode::Forward,
             ramp_sort: RampSort::Luminance,
             tolerance: None,
             dither: None,
-            wavelength: None,
+            wavelength: Some(14.0),
+            bands: Some(4),
+            shimmer: Some(0.18),
         },
         EffectSpec {
             color: MaskColor::MIST,
             name: "mist".to_owned(),
-            slots: 12,
+            slots: 24,
             rate_hz: 3.5,
-            mode: CycleMode::Pingpong,
+            mode: CycleMode::Forward,
             ramp_sort: RampSort::Luminance,
             tolerance: None,
             dither: None,
-            wavelength: None,
+            wavelength: Some(22.0),
+            bands: Some(4),
+            shimmer: Some(0.16),
         },
         EffectSpec {
             color: MaskColor::FIRE,
@@ -328,17 +344,21 @@ pub fn default_effects() -> Vec<EffectSpec> {
             tolerance: None,
             dither: None,
             wavelength: None,
+            bands: Some(1),
+            shimmer: None,
         },
         EffectSpec {
             color: MaskColor::ARCANE,
             name: "arcane".to_owned(),
-            slots: 16,
+            slots: 20,
             rate_hz: 5.0,
-            mode: CycleMode::Pingpong,
+            mode: CycleMode::Forward,
             ramp_sort: RampSort::Hue,
             tolerance: None,
             dither: None,
-            wavelength: None,
+            wavelength: Some(20.0),
+            bands: Some(4),
+            shimmer: Some(0.20),
         },
     ]
 }
@@ -444,6 +464,25 @@ impl ProduceConfig {
                     ),
                 ));
             }
+            if let Some(b) = eff.bands
+                && b == 0
+            {
+                return Err(Error::invalid(
+                    path,
+                    format!("effects[{i}] ({}): bands must be >= 1", eff.name),
+                ));
+            }
+            if let Some(s) = eff.shimmer
+                && (!s.is_finite() || !(0.05..=1.0).contains(&s))
+            {
+                return Err(Error::invalid(
+                    path,
+                    format!(
+                        "effects[{i}] ({}): shimmer must be within 0.05..=1.0, got {s}",
+                        eff.name
+                    ),
+                ));
+            }
         }
         Ok(())
     }
@@ -465,6 +504,11 @@ impl ProduceConfig {
         self.effects[idx]
             .wavelength
             .unwrap_or(DEFAULT_FLOW_WAVELENGTH)
+    }
+
+    /// Effective luminance shimmer amplitude for effect index `idx`.
+    pub fn effect_shimmer(&self, idx: usize) -> f32 {
+        self.effects[idx].shimmer.unwrap_or(DEFAULT_SHIMMER)
     }
 }
 
@@ -666,6 +710,9 @@ pub fn produce_scene(
     };
 
     // 6. Assemble full palette: [optional transparent 0] + [static] + [per-effect ramps].
+    //    High-contrast non-directional regions (or effects with `bands > 1`) split their
+    //    contiguous slot budget into multiple tonally-bounded closed-wave sub-cycles so bright
+    //    highlights never rotate into dark shadows.
     let mut palette: Vec<Rgba> = Vec::with_capacity(layout.total_slots().max(1));
     if layout.transparent_index.is_some() {
         palette.push([0, 0, 0, 0]);
@@ -673,17 +720,66 @@ pub fn produce_scene(
     for [r, g, b] in static_colors {
         palette.push([r, g, b, 255]);
     }
+
+    let mut expanded_effects: Vec<AllocatedEffect> = Vec::new();
+    let mut mapping_plans: Vec<dither::EffectMappingPlan> = Vec::new();
+    let mut effect_pixels: Vec<(String, usize)> = Vec::new();
+
     for eff in &layout.effects {
-        let ramp = build_ramp(
-            &effect_samples[eff.effect_index],
-            eff.slots(),
-            eff.ramp_sort,
-            eff.mode,
-        );
+        let samples = &effect_samples[eff.effect_index];
+        let spec = &config.effects[eff.effect_index];
+        let target_bands = resolve_effect_bands(spec, eff.slots(), samples);
+
+        if target_bands > 1 {
+            let shimmer = config.effect_shimmer(eff.effect_index);
+            let bands = build_tonal_bands(samples, eff.slots(), target_bands, eff.mode, shimmer);
+            if bands.len() > 1 {
+                let mut cursor = usize::from(eff.start);
+                let mut targets = Vec::with_capacity(bands.len());
+                for (b_idx, band) in bands.into_iter().enumerate() {
+                    let b_slots = band.ramp.len();
+                    let start = cursor as u8;
+                    let end = (cursor + b_slots - 1) as u8;
+                    let alloc = AllocatedEffect {
+                        effect_index: eff.effect_index,
+                        name: format!("{}_{}", eff.name, b_idx + 1),
+                        start,
+                        end,
+                        rate_hz: eff.rate_hz,
+                        mode: eff.mode,
+                        ramp_sort: eff.ramp_sort,
+                    };
+                    debug_assert_eq!(palette.len(), cursor);
+                    palette.extend(band.ramp);
+                    cursor += b_slots;
+                    effect_pixels.push((alloc.name.clone(), band.pixel_count));
+                    expanded_effects.push(alloc.clone());
+                    targets.push(dither::BandTarget {
+                        alloc,
+                        centroid: band.centroid,
+                        lo_luma: band.lo_luma,
+                        hi_luma: band.hi_luma,
+                    });
+                }
+                debug_assert_eq!(cursor, usize::from(eff.end) + 1);
+                mapping_plans.push(dither::EffectMappingPlan::MultiBand {
+                    effect_index: eff.effect_index,
+                    bands: targets,
+                });
+                continue;
+            }
+        }
+
+        let ramp = build_ramp(samples, eff.slots(), eff.ramp_sort, eff.mode);
         debug_assert_eq!(palette.len(), usize::from(eff.start));
         palette.extend(ramp);
         debug_assert_eq!(palette.len(), usize::from(eff.end) + 1);
+        effect_pixels.push((eff.name.clone(), samples.len()));
+        expanded_effects.push(eff.clone());
+        mapping_plans.push(dither::EffectMappingPlan::Single(eff.clone()));
     }
+    layout.effects = expanded_effects;
+
     if palette.is_empty() {
         palette.push([0, 0, 0, 255]);
     }
@@ -696,6 +792,7 @@ pub fn produce_scene(
         &snapped.labels,
         &palette,
         &layout,
+        &mapping_plans,
         config,
     );
     let image = IndexedImage::new(width, height, palette, pixels)?;
@@ -710,12 +807,6 @@ pub fn produce_scene(
     manifest.title = options.title.clone();
     manifest.blend_mode = options.blend_mode.unwrap_or(config.defaults.blend_mode);
 
-    let effect_pixels = layout
-        .effects
-        .iter()
-        .map(|eff| (eff.name.clone(), effect_samples[eff.effect_index].len()))
-        .collect();
-
     Ok(ProducedScene {
         image,
         manifest,
@@ -725,6 +816,25 @@ pub fn produce_scene(
         static_pixels: static_rgb.len(),
         effect_pixels,
     })
+}
+
+/// Decides how many tonal sub-bands an active effect should use.
+fn resolve_effect_bands(spec: &EffectSpec, slots: usize, samples: &[RampSample]) -> usize {
+    if let Some(explicit) = spec.bands {
+        return usize::from(explicit).min(slots / 3).max(1);
+    }
+    if spec.ramp_sort.is_directional() || slots < 8 || samples.len() < 8 {
+        return 1;
+    }
+    let mut lumas: Vec<f64> = samples.iter().map(|s| luminance(s.rgb)).collect();
+    lumas.sort_by(f64::total_cmp);
+    let p05 = lumas[(lumas.len() - 1) * 5 / 100];
+    let p95 = lumas[(lumas.len() - 1) * 95 / 100];
+    if p95 - p05 > 40.0 {
+        (slots / 6).clamp(2, 4)
+    } else {
+        1
+    }
 }
 
 /// Renders a visual RGBA debug strip showing all 256 `PLTE` swatch slots and `[start..=end]`

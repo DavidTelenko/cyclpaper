@@ -12,6 +12,36 @@ use super::mask::MaskLabel;
 use super::palette::{AllocatedEffect, PaletteLayout, luminance, nearest_rgb_index};
 use super::{DitherMode, ProduceConfig, RampSort};
 
+/// One sub-band target inside a multi-band shimmer effect.
+#[derive(Debug, Clone)]
+pub struct BandTarget {
+    pub alloc: AllocatedEffect,
+    pub centroid: [u8; 3],
+    pub lo_luma: f32,
+    pub hi_luma: f32,
+}
+
+/// Mapping strategy for one active semantic mask effect.
+#[derive(Debug, Clone)]
+pub enum EffectMappingPlan {
+    /// Single contiguous ramp for the entire mask effect.
+    Single(AllocatedEffect),
+    /// Multiple tonally-bounded shimmer bands inside the mask effect's palette slice.
+    MultiBand {
+        effect_index: usize,
+        bands: Vec<BandTarget>,
+    },
+}
+
+impl EffectMappingPlan {
+    fn effect_index(&self) -> usize {
+        match self {
+            Self::Single(a) => a.effect_index,
+            Self::MultiBand { effect_index, .. } => *effect_index,
+        }
+    }
+}
+
 /// Normalized 4×4 Bayer threshold matrix (`0..16`).
 const BAYER4: [[u8; 4]; 4] = [
     [0, 8, 2, 10],
@@ -42,7 +72,9 @@ fn bayer_centered(x: usize, y: usize, mode: DitherMode) -> f32 {
     }
 }
 
-/// Maps all pixels of `image` into palette indices strictly respecting `layout` and `labels`.
+/// Maps all pixels of `image` into palette indices strictly respecting `layout`, `plans`, and
+/// `labels`.
+#[allow(clippy::too_many_arguments)]
 pub fn map_indices(
     width: u32,
     height: u32,
@@ -50,6 +82,7 @@ pub fn map_indices(
     labels: &[MaskLabel],
     palette: &[Rgba],
     layout: &PaletteLayout,
+    plans: &[EffectMappingPlan],
     config: &ProduceConfig,
 ) -> Vec<u8> {
     let w = width as usize;
@@ -60,10 +93,10 @@ pub fn map_indices(
     let palette_rgb: Vec<[u8; 3]> = palette.iter().map(|c| [c[0], c[1], c[2]]).collect();
 
     // Precompute ownership tag per pixel:
-    // -1 = transparent, 0 = static, (1 + active_pos) = animated effect active_pos.
-    let mut active_lookup = vec![None; config.effects.len()];
-    for (pos, eff) in layout.effects.iter().enumerate() {
-        active_lookup[eff.effect_index] = Some(pos);
+    // -1 = transparent, 0 = static, (1 + plan_pos) = animated plan `plan_pos`.
+    let mut plan_lookup = vec![None; config.effects.len()];
+    for (pos, plan) in plans.iter().enumerate() {
+        plan_lookup[plan.effect_index()] = Some(pos);
     }
 
     let mut owner = vec![0i16; total];
@@ -73,7 +106,7 @@ pub fn map_indices(
             out[i] = 0;
         } else {
             owner[i] = match labels[i] {
-                MaskLabel::Effect(e) => active_lookup[e].map_or(0, |pos| (pos + 1) as i16),
+                MaskLabel::Effect(e) => plan_lookup[e].map_or(0, |pos| (pos + 1) as i16),
                 MaskLabel::Static | MaskLabel::Unmapped => 0,
             };
         }
@@ -97,44 +130,151 @@ pub fn map_indices(
         );
     }
 
-    // 2. Map each active animated effect strictly into `[eff.start..=eff.end]`.
-    for (pos, eff) in layout.effects.iter().enumerate() {
+    // 2. Map each active animated effect strictly into its assigned `[start..=end]` slice(s).
+    for (pos, plan) in plans.iter().enumerate() {
         let tag = (pos + 1) as i16;
-        let dither = config.effect_dither(eff.effect_index);
-        if eff.ramp_sort.is_directional() {
-            let wavelength = config.effect_wavelength(eff.effect_index);
-            map_directional_flow_region(
-                w,
-                h,
-                image,
-                &owner,
-                tag,
-                eff,
-                wavelength,
-                dither,
-                &mut out,
-            );
-        } else {
-            let start = usize::from(eff.start);
-            let end = usize::from(eff.end);
-            let slice = &palette_rgb[start..=end];
-            let spread = (220.0 / slice.len() as f32).clamp(8.0, 32.0);
-            map_color_region(
-                w,
-                h,
-                image,
-                &owner,
-                tag,
-                slice,
-                eff.start,
-                dither,
-                spread,
-                &mut out,
-            );
+        match plan {
+            EffectMappingPlan::Single(eff) => {
+                let dither = config.effect_dither(eff.effect_index);
+                if eff.ramp_sort.is_directional() {
+                    let wavelength = config.effect_wavelength(eff.effect_index);
+                    map_directional_flow_region(
+                        w,
+                        h,
+                        image,
+                        &owner,
+                        tag,
+                        eff,
+                        wavelength,
+                        dither,
+                        &mut out,
+                    );
+                } else {
+                    let start = usize::from(eff.start);
+                    let end = usize::from(eff.end);
+                    let slice = &palette_rgb[start..=end];
+                    let spread = (220.0 / slice.len() as f32).clamp(8.0, 32.0);
+                    map_color_region(
+                        w,
+                        h,
+                        image,
+                        &owner,
+                        tag,
+                        slice,
+                        eff.start,
+                        dither,
+                        spread,
+                        &mut out,
+                    );
+                }
+            }
+            EffectMappingPlan::MultiBand {
+                effect_index,
+                bands,
+            } => {
+                let dither = config.effect_dither(*effect_index);
+                let wavelength = config.effect_wavelength(*effect_index);
+                map_multiband_shimmer_region(
+                    w,
+                    h,
+                    image,
+                    &owner,
+                    tag,
+                    bands,
+                    wavelength,
+                    dither,
+                    &mut out,
+                );
+            }
         }
     }
 
     out
+}
+
+/// Maps pixels in a multi-band tonal shimmer region:
+/// 1. Assigns each pixel to its perceptually closest tonal band (with gentle ordered Bayer
+///    dithering on band transitions so gradients stay seamless).
+/// 2. Assigns the pixel's slot inside that band's closed periodic shimmer wave using a gentle
+///    spatial ripple + local luminance modulation so waves glide smoothly without ever dropping
+///    into wrong dark/bright tones.
+#[allow(clippy::too_many_arguments)]
+fn map_multiband_shimmer_region(
+    w: usize,
+    h: usize,
+    image: &[Rgba],
+    owner: &[i16],
+    tag: i16,
+    bands: &[BandTarget],
+    wavelength: f32,
+    dither: DitherMode,
+    out: &mut [u8],
+) {
+    if bands.is_empty() {
+        return;
+    }
+    let centroids: Vec<[u8; 3]> = bands.iter().map(|b| b.centroid).collect();
+    let wavelength = wavelength.max(2.0);
+    let bayer_for_boundary = match dither {
+        DitherMode::None => DitherMode::None,
+        DitherMode::Bayer8 => DitherMode::Bayer8,
+        _ => DitherMode::Bayer4,
+    };
+
+    for y in 0..h {
+        for x in 0..w {
+            let i = y * w + x;
+            if owner[i] != tag {
+                continue;
+            }
+            let c = image[i];
+            let jittered = if bayer_for_boundary == DitherMode::None {
+                [c[0], c[1], c[2]]
+            } else {
+                let d = bayer_centered(x, y, bayer_for_boundary) * 16.0;
+                [
+                    (f32::from(c[0]) + d).round().clamp(0.0, 255.0) as u8,
+                    (f32::from(c[1]) + d).round().clamp(0.0, 255.0) as u8,
+                    (f32::from(c[2]) + d).round().clamp(0.0, 255.0) as u8,
+                ]
+            };
+            let b_idx = nearest_rgb_index(&centroids, jittered);
+            let band = &bands[b_idx];
+            let slots = band.alloc.slots();
+            let slots_f = slots as f32;
+
+            let luma = luminance([c[0], c[1], c[2]]) as f32;
+            let luma_span = (band.hi_luma - band.lo_luma).max(1.0);
+            let local_luma_norm = ((luma - band.lo_luma) / luma_span).clamp(0.0, 1.0);
+
+            // Gentle diagonal/forward wave projection: flows down sunbeams (+y, -x) and glides
+            // forward across horizontal pools.
+            let coord = match band.alloc.ramp_sort {
+                RampSort::FlowY => y as f32,
+                RampSort::FlowX => x as f32,
+                RampSort::Luminance | RampSort::Hue => y as f32 - 0.35 * x as f32,
+            };
+
+            let dither_offset = match dither {
+                DitherMode::Bayer4 | DitherMode::Bayer8 => bayer_centered(x, y, dither),
+                _ => 0.0,
+            };
+
+            if band.alloc.mode != CycleMode::Pingpong {
+                let base_phase = coord / wavelength + (local_luma_norm - 0.5) * 0.45;
+                let slot_pos = (base_phase * slots_f + dither_offset).rem_euclid(slots_f);
+                let chosen = (slot_pos.round() as usize) % slots;
+                out[i] = band.alloc.start + chosen as u8;
+            } else {
+                let u = (coord / wavelength).rem_euclid(2.0);
+                let tri = if u <= 1.0 { u } else { 2.0 - u };
+                let blended = (tri * 0.5 + local_luma_norm * 0.5).clamp(0.0, 1.0);
+                let max_slot = (slots - 1) as f32;
+                let slot_pos = (blended * max_slot + dither_offset).clamp(0.0, max_slot);
+                out[i] = band.alloc.start + slot_pos.round() as u8;
+            }
+        }
+    }
 }
 
 /// Maps pixels with `owner[i] == tag` to nearest colors in `slice` with offset `base_index`.

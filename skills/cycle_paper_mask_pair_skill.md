@@ -18,11 +18,11 @@ Use this workflow to produce a base artwork image, a matching flat semantic mask
    - Prefer PNG (lossless) over JPEG when possible to avoid compression fringes on mask borders.
 3. **Use the fixed semantic color table**
    - `#000000` — Static / unmasked background
-   - `#00A8FF` — Waterfalls / fast directional flow (`flow_y`, `forward`)
-   - `#1B3B6F` — Pools / slow water / rain (`luminance`, `pingpong`)
-   - `#FFF2A6` — Mist / foam / sunbeams / glints (`luminance`, `pingpong`)
-   - `#FF6A00` — Fire / lava / embers (`flow_y`, `reverse`)
-   - `#4B0082` — Arcane / energy / aurora (`hue`, `pingpong`)
+   - `#00A8FF` — Waterfalls / fast directional flow (`flow_y`, `forward`, 1 band)
+   - `#1B3B6F` — Pools / slow water / rain (`luminance`, `forward`, 4 tonal shimmer bands)
+   - `#FFF2A6` — Mist / foam / sunbeams / glints (`luminance`, `forward`, 4 tonal shimmer bands)
+   - `#FF6A00` — Fire / lava / embers (`flow_y`, `reverse`, 1 band)
+   - `#4B0082` — Arcane / energy / aurora (`hue`, `forward`, 4 tonal shimmer bands)
 4. **Emit `mask-effects.toml` (optional — `cycl produce` includes these defaults built-in)**
    - Include only the animated mask colors actually used in the generated mask (do not list `#000000` under `[[effects]]`; it is configured by `defaults.static_color`).
    - Example matching the `cycl produce` TOML schema:
@@ -54,18 +54,24 @@ wavelength = 24.0       # optional wave period in pixels for flow_y / flow_x
 [[effects]]
 color = "#1B3B6F"
 name = "pools"
-slots = 16
-rate_hz = 4.0
-mode = "pingpong"
+slots = 24
+rate_hz = 4.5
+mode = "forward"
 ramp_sort = "luminance"
+wavelength = 14.0
+bands = 4               # tonal shimmer sub-bands (prevents dark/bright inversion)
+shimmer = 0.18
 
 [[effects]]
 color = "#FFF2A6"
 name = "mist"
-slots = 12
+slots = 24
 rate_hz = 3.5
-mode = "pingpong"
+mode = "forward"
 ramp_sort = "luminance"
+wavelength = 22.0
+bands = 4
+shimmer = 0.16
 ```
 
 5. **Run `cycl produce` and validate**

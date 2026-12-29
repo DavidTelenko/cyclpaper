@@ -631,6 +631,174 @@ fn resample_open_ramp(stops: &[[u8; 3]], slots: usize) -> Vec<[u8; 3]> {
         .collect()
 }
 
+/// One tonal sub-band inside a multi-band shimmer effect (Mark Ferrari style).
+///
+/// Keeping each animated cycle confined to a narrow luminance/color neighborhood around
+/// `centroid` prevents bright highlights from rotating into dark shadows (and vice versa).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TonalBand {
+    pub centroid: [u8; 3],
+    pub lo_luma: f32,
+    pub hi_luma: f32,
+    pub ramp: Vec<Rgba>,
+    pub pixel_count: usize,
+}
+
+/// Splits `samples` into up to `requested_bands` deterministic tonal clusters, allocating
+/// `total_slots` evenly across non-empty clusters (`>= 2` slots per cluster) and building a
+/// smooth, tonally bounded periodic shimmer wave for each band.
+pub fn build_tonal_bands(
+    samples: &[RampSample],
+    total_slots: usize,
+    requested_bands: usize,
+    mode: CycleMode,
+    shimmer: f32,
+) -> Vec<TonalBand> {
+    if total_slots < 2 || samples.is_empty() {
+        return Vec::new();
+    }
+    let max_bands = if total_slots >= 6 {
+        total_slots / 3
+    } else {
+        total_slots / 2
+    };
+    let target_bands = requested_bands.clamp(1, max_bands.max(1));
+    let raw_pixels: Vec<[u8; 3]> = samples.iter().map(|s| s.rgb).collect();
+    let centroids = quantize_rgb(&raw_pixels, target_bands);
+    if centroids.is_empty() {
+        return Vec::new();
+    }
+
+    let mut groups: Vec<Vec<[u8; 3]>> = vec![Vec::new(); centroids.len()];
+    for &rgb in &raw_pixels {
+        let idx = nearest_rgb_index(&centroids, rgb);
+        groups[idx].push(rgb);
+    }
+
+    // Keep only populated clusters (merging tiny outlier clusters into their nearest larger
+    // centroid so no sub-band wastes palette slots or becomes empty after boundary dithering).
+    let min_cluster_pixels = (raw_pixels.len() / (target_bands * 12)).max(4);
+    let kept_centroids: Vec<[u8; 3]> = centroids
+        .iter()
+        .zip(&groups)
+        .filter(|(_, g)| g.len() >= min_cluster_pixels)
+        .map(|(&c, _)| c)
+        .collect();
+    let final_centroids = if kept_centroids.is_empty() {
+        centroids
+    } else {
+        kept_centroids
+    };
+
+    let mut active_groups: Vec<Vec<[u8; 3]>> = vec![Vec::new(); final_centroids.len()];
+    for &rgb in &raw_pixels {
+        let idx = nearest_rgb_index(&final_centroids, rgb);
+        active_groups[idx].push(rgb);
+    }
+    let active_groups: Vec<Vec<[u8; 3]>> = active_groups
+        .into_iter()
+        .filter(|g| !g.is_empty())
+        .collect();
+    if active_groups.is_empty() {
+        return Vec::new();
+    }
+
+    let band_count = active_groups.len();
+    let base_slots = total_slots / band_count;
+    let extra_slots = total_slots % band_count;
+
+    let max_amp = f64::from(shimmer.clamp(0.05, 1.0)) * 100.0;
+    let min_amp = (max_amp * 0.45).max(7.0);
+
+    let mut bands = Vec::with_capacity(band_count);
+    for (i, mut group) in active_groups.into_iter().enumerate() {
+        let slots = base_slots + usize::from(i < extra_slots);
+        let pixel_count = group.len();
+        sort_rgb_by_luminance(&mut group);
+
+        let c_mid = mean_rgb(&group);
+        let q_len = (group.len() / 4).max(1);
+        let raw_lo = mean_rgb(&group[..q_len]);
+        let raw_hi = mean_rgb(&group[group.len() - q_len..]);
+
+        let c_lo = clamp_luma_endpoint(c_mid, raw_lo, false, min_amp, max_amp);
+        let c_hi = clamp_luma_endpoint(c_mid, raw_hi, true, min_amp, max_amp);
+
+        let stops = [c_lo, c_mid, c_hi];
+        let rgb_ramp = if mode == CycleMode::Pingpong {
+            resample_open_ramp(&stops, slots)
+        } else {
+            resample_periodic_wave(&stops, slots)
+        };
+        let ramp = rgb_ramp
+            .into_iter()
+            .map(|[r, g, b]| [r, g, b, 255])
+            .collect();
+
+        bands.push(TonalBand {
+            centroid: c_mid,
+            lo_luma: luminance(c_lo) as f32,
+            hi_luma: luminance(c_hi) as f32,
+            ramp,
+            pixel_count,
+        });
+    }
+    bands
+}
+
+fn mean_rgb(colors: &[[u8; 3]]) -> [u8; 3] {
+    if colors.is_empty() {
+        return RGB_STATIC_DEFAULT;
+    }
+    let mut sums = [0u128; 3];
+    let n = colors.len() as u128;
+    for &[r, g, b] in colors {
+        sums[0] += u128::from(r);
+        sums[1] += u128::from(g);
+        sums[2] += u128::from(b);
+    }
+    [
+        ((sums[0] + n / 2) / n) as u8,
+        ((sums[1] + n / 2) / n) as u8,
+        ((sums[2] + n / 2) / n) as u8,
+    ]
+}
+
+/// Keeps a band endpoint (`raw`) within `[min_amp, max_amp]` luminance units of `mid` in the
+/// requested direction (`brighter == true` for upper crest, `false` for lower trough).
+fn clamp_luma_endpoint(
+    mid: [u8; 3],
+    raw: [u8; 3],
+    brighter: bool,
+    min_amp: f64,
+    max_amp: f64,
+) -> [u8; 3] {
+    let l_mid = luminance(mid);
+    let l_raw = luminance(raw);
+    let signed_delta = if brighter {
+        l_raw - l_mid
+    } else {
+        l_mid - l_raw
+    };
+
+    if signed_delta > max_amp {
+        // Pull extreme outlier back toward mid while preserving its natural hue tint.
+        let t = max_amp / signed_delta;
+        lerp_rgb(mid, raw, t)
+    } else if signed_delta < min_amp {
+        // Nudge gently along luminance so even very flat regions visibly shimmer without
+        // distorting hue.
+        let shift = if brighter { min_amp } else { -min_amp };
+        [
+            (f64::from(mid[0]) + shift).round().clamp(0.0, 255.0) as u8,
+            (f64::from(mid[1]) + shift).round().clamp(0.0, 255.0) as u8,
+            (f64::from(mid[2]) + shift).round().clamp(0.0, 255.0) as u8,
+        ]
+    } else {
+        raw
+    }
+}
+
 /// Resamples `stops` (`0` = darkest, `last` = brightest) into a smooth periodic wave of `slots`
 /// entries where `i = 0` is dark, `i = slots / 2` is bright, and `i = slots - 1` returns smoothly
 /// toward `i = 0`.
@@ -669,6 +837,8 @@ mod tests {
             tolerance: None,
             dither: None,
             wavelength: None,
+            bands: None,
+            shimmer: None,
         }
     }
 
@@ -683,13 +853,13 @@ mod tests {
         let (layout, warnings) = allocate_layout(false, true, policy, &active, true).unwrap();
         assert!(warnings.is_empty());
         assert_eq!(layout.transparent_index, None);
-        // 16 + 16 + 12 = 44 animated slots -> static gets 256 - 44 = 212 slots (0..212).
+        // 16 + 24 + 24 = 64 animated slots -> static gets 256 - 64 = 192 slots (0..192).
         assert_eq!(layout.static_start, 0);
-        assert_eq!(layout.static_budget, 212);
+        assert_eq!(layout.static_budget, 192);
         assert_eq!(layout.total_slots(), 256);
-        assert_eq!((layout.effects[0].start, layout.effects[0].end), (212, 227));
-        assert_eq!((layout.effects[1].start, layout.effects[1].end), (228, 243));
-        assert_eq!((layout.effects[2].start, layout.effects[2].end), (244, 255));
+        assert_eq!((layout.effects[0].start, layout.effects[0].end), (192, 207));
+        assert_eq!((layout.effects[1].start, layout.effects[1].end), (208, 231));
+        assert_eq!((layout.effects[2].start, layout.effects[2].end), (232, 255));
     }
 
     #[test]

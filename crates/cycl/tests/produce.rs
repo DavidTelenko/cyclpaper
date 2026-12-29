@@ -195,37 +195,160 @@ fn fixture_waterfall_and_pool_determinism_and_render_parity() {
     assert_eq!(decode_apng_frame_count(&apng_std), 5);
     assert_eq!(decode_apng_frame_count(&apng_blend), 5);
 
-    // Verify decoded scene has 2 non-overlapping cycles and static pixels remain invariant.
+    // Verify decoded scene has non-overlapping cycles covering waterfalls + pools sub-bands,
+    // all flowing forward smoothly, and static pixels remain invariant.
     let img = IndexedImage::decode("scene.png", &std::fs::read(out_a.join("scene.png")).unwrap())
         .unwrap();
     let manifest =
         CycleManifest::parse("manifest.json", &std::fs::read(out_a.join("manifest.json")).unwrap())
             .unwrap();
-    assert_eq!(manifest.cycles.len(), 2);
-    let c0 = &manifest.cycles[0];
-    let c1 = &manifest.cycles[1];
-    assert!(c0.end < c1.start, "cycles must not overlap: {c0:?} vs {c1:?}");
+    assert!(
+        manifest.cycles.len() >= 2,
+        "expected waterfall + pool cycles, got {:?}",
+        manifest.cycles
+    );
+    assert_eq!(manifest.cycles[0].name.as_deref(), Some("waterfalls"));
+    assert!(
+        manifest
+            .cycles
+            .iter()
+            .any(|c| c.name.as_deref().unwrap_or("").starts_with("pools")),
+        "expected pools cycles in {:?}",
+        manifest.cycles
+    );
+    for pair in manifest.cycles.windows(2) {
+        assert!(
+            pair[0].end < pair[1].start,
+            "cycles must not overlap: {:?} vs {:?}",
+            pair[0],
+            pair[1]
+        );
+    }
 
     let mut anim = Animator::new(&img.palette, &manifest.cycles, BlendMode::Blend);
     let p0 = anim.palette();
     anim.seek_ms(300.0);
     let p1 = anim.palette();
     // Static slice unchanged.
-    assert_eq!(p0[..usize::from(c0.start)], p1[..usize::from(c0.start)]);
-    // Both animated ranges evolved.
-    assert_ne!(
-        p0[usize::from(c0.start)..=usize::from(c0.end)],
-        p1[usize::from(c0.start)..=usize::from(c0.end)]
-    );
-    assert_ne!(
-        p0[usize::from(c1.start)..=usize::from(c1.end)],
-        p1[usize::from(c1.start)..=usize::from(c1.end)]
-    );
+    let first_anim = usize::from(manifest.cycles[0].start);
+    assert_eq!(p0[..first_anim], p1[..first_anim]);
+    // Every animated cycle evolved.
+    for c in &manifest.cycles {
+        assert_ne!(
+            p0[usize::from(c.start)..=usize::from(c.end)],
+            p1[usize::from(c.start)..=usize::from(c.end)],
+            "cycle {:?} did not animate",
+            c.name
+        );
+    }
 
     // Verify --preview-ramp emitted a valid 1024px-wide RGBA PNG.
     let preview = image::open(&ramp_path).unwrap();
     assert_eq!(preview.width(), 1024);
     assert!(preview.height() >= 64);
+}
+
+/// Regression test: high-contrast `pools` and `mist` regions (containing both dark shadows and
+/// bright sunlit highlights/splashes) must split into tonally-bounded `forward` closed-wave
+/// sub-bands so bright pixels never rotate into dark colors and dark pixels never invert to white.
+#[test]
+fn high_contrast_pools_and_mist_never_invert_brightness_across_animation() {
+    let dir = tempfile::tempdir().unwrap();
+    let base_path = dir.path().join("base.png");
+    let mask_path = dir.path().join("mask.png");
+
+    let (w, h) = (64u32, 48u32);
+    // Top half: mist/sunbeam spanning dark shadowed trees (luma ~80) to bright sky/splash (luma ~235).
+    // Bottom half: pool spanning dark shoreline shadow (luma ~45) to bright foam ripples (luma ~215).
+    let base = ImageBuffer::from_fn(w, h, |x, y| {
+        let t = x as f32 / (w - 1) as f32;
+        if y < h / 2 {
+            let v = (75.0 + t * 165.0) as u8;
+            Rgba([v, v.saturating_add(5), v.saturating_sub(15), 255])
+        } else {
+            let v = (40.0 + t * 175.0) as u8;
+            Rgba([v.saturating_sub(15), v.saturating_add(10), v.saturating_add(20), 255])
+        }
+    });
+    let mask = ImageBuffer::from_fn(w, h, |_, y| {
+        if y < h / 2 {
+            Rgb([0xFF, 0xF2, 0xA6]) // mist / sunbeams
+        } else {
+            Rgb([0x1B, 0x3B, 0x6F]) // pools
+        }
+    });
+    write_rgba_png(&base_path, &base);
+    write_rgb_image(&mask_path, &mask);
+
+    let out_dir = dir.path().join("scene");
+    ok(&[
+        "produce",
+        "--image",
+        s(&base_path),
+        "--mask",
+        s(&mask_path),
+        "--out",
+        s(&out_dir),
+        "--strict",
+    ]);
+    ok(&["validate", "--strict", "--check-images", s(&out_dir)]);
+
+    let img = IndexedImage::decode("scene.png", &std::fs::read(out_dir.join("scene.png")).unwrap())
+        .unwrap();
+    let manifest = CycleManifest::parse(
+        "manifest.json",
+        &std::fs::read(out_dir.join("manifest.json")).unwrap(),
+    )
+    .unwrap();
+
+    // Every emitted cycle must flow continuously (not Pingpong) and stay tonally bounded.
+    assert!(manifest.cycles.len() >= 4, "expected multi-band cycles: {:?}", manifest.cycles);
+    for c in &manifest.cycles {
+        assert_eq!(
+            c.mode,
+            cycl_core::CycleMode::Forward,
+            "expected continuous forward wave for {:?}, got {:?}",
+            c.name,
+            c.mode
+        );
+    }
+
+    // Sample 24 timestamps across a full multi-second loop and verify bright pixels stay bright
+    // and dark pixels stay dark!
+    let mut anim = Animator::new(&img.palette, &manifest.cycles, BlendMode::Blend);
+    let bright_mist_idx = img.pixels[(8 * w + (w - 4)) as usize] as usize;
+    let dark_mist_idx = img.pixels[(8 * w + 4) as usize] as usize;
+    let bright_pool_idx = img.pixels[((h - 8) * w + (w - 4)) as usize] as usize;
+    let dark_pool_idx = img.pixels[((h - 8) * w + 4) as usize] as usize;
+
+    let luma = |rgba: [u8; 4]| {
+        0.2126 * f64::from(rgba[0]) + 0.7152 * f64::from(rgba[1]) + 0.0722 * f64::from(rgba[2])
+    };
+
+    for step in 0..24 {
+        anim.seek_ms(f64::from(step) * 150.0);
+        let pal = anim.palette();
+        assert!(
+            luma(pal[bright_mist_idx]) > 180.0,
+            "bright mist dropped too dark at step {step}: {:?}",
+            pal[bright_mist_idx]
+        );
+        assert!(
+            luma(pal[dark_mist_idx]) < 150.0,
+            "dark mist inverted too bright at step {step}: {:?}",
+            pal[dark_mist_idx]
+        );
+        assert!(
+            luma(pal[bright_pool_idx]) > 155.0,
+            "bright pool dropped too dark at step {step}: {:?}",
+            pal[bright_pool_idx]
+        );
+        assert!(
+            luma(pal[dark_pool_idx]) < 120.0,
+            "dark pool inverted too bright at step {step}: {:?}",
+            pal[dark_pool_idx]
+        );
+    }
 }
 
 /// Fixture 2: Embers (`#FF6A00` `flow_y` `reverse` + `floyd_steinberg`) + mist (`#FFF2A6`
@@ -340,11 +463,14 @@ dither = "atkinson"
         .iter()
         .find(|c| c.name.as_deref() == Some("embers"))
         .unwrap();
-    let mist = manifest
+    let mist_cycles: Vec<_> = manifest
         .cycles
         .iter()
-        .find(|c| c.name.as_deref() == Some("mist"))
-        .unwrap();
+        .filter(|c| c.name.as_deref().unwrap_or("").starts_with("mist"))
+        .collect();
+    assert!(!mist_cycles.is_empty());
+    let mist_start = mist_cycles.iter().map(|c| c.start).min().unwrap();
+    let mist_end = mist_cycles.iter().map(|c| c.end).max().unwrap();
 
     // Zero cross-region bleeding even with Floyd-Steinberg & Atkinson error diffusion!
     for y in 0..h {
@@ -357,7 +483,7 @@ dither = "atkinson"
                 assert!(idx > 0 && idx < embers.start, "static pixel bled: {idx}");
             } else if y < 18 {
                 assert!(
-                    idx >= mist.start && idx <= mist.end,
+                    idx >= mist_start && idx <= mist_end,
                     "mist pixel escaped range: {idx}"
                 );
             } else {
