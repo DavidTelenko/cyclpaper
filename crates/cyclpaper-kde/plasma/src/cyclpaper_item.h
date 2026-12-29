@@ -1,12 +1,16 @@
 #pragma once
 
 #include <QElapsedTimer>
+#include <QMetaObject>
+#include <QPointer>
 #include <QQuickItem>
 #include <QString>
 #include <QTimer>
 #include <qqmlregistration.h>
 
 #include "cyclpaper_kde.h"
+
+class QQuickWindow;
 
 class CyclpaperItem : public QQuickItem {
     Q_OBJECT
@@ -48,6 +52,7 @@ public:
     void setSmooth(bool smooth);
 
     bool ipcActive() const { return m_ipcActive; }
+    bool isPaused() const;
     QString lastError() const { return m_lastError; }
 
 signals:
@@ -68,16 +73,20 @@ protected:
 
 private slots:
     void onTick();
+    void updateOcclusion();
 
 private:
+    void connectWindow(QQuickWindow *win);
     void rebuildHost();
     void updateTimerInterval();
     void setLastError(const QString &err);
-    void updateOcclusion();
 
     static QString normalizePath(const QString &raw);
 
     cyclpaper_kde_host_t *m_host = nullptr;
+    QPointer<QQuickWindow> m_connectedWindow;
+    QMetaObject::Connection m_windowVisibleConn;
+    QMetaObject::Connection m_windowVisibilityConn;
     QTimer m_timer;
     QElapsedTimer m_elapsed;
 
@@ -89,6 +98,7 @@ private:
     bool m_pauseOnOccluded = true;
     bool m_smooth = false;
     bool m_ipcActive = false;
+    bool m_occluded = false;
     bool m_completed = false;
     QString m_lastError;
 };

@@ -88,3 +88,29 @@ install(FILES
     "${CYCLPAPER_KDE_LIB}"
     DESTINATION "${QML_MODULE_INSTALL_DIR}"
 )
+
+option(CYCLPAPER_BUILD_TESTS "Build Qt6 C++ unit tests for CyclpaperItem" OFF)
+if(CYCLPAPER_BUILD_TESTS)
+    enable_testing()
+    find_package(Qt6 REQUIRED COMPONENTS Test Network)
+    add_executable(test_cyclpaper_item tests/test_cyclpaper_item.cpp)
+    target_include_directories(test_cyclpaper_item PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    )
+    target_link_libraries(test_cyclpaper_item PRIVATE
+        cyclpaper_kde_qml
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Quick
+        Qt6::Qml
+        Qt6::Network
+        Qt6::Test
+        "${CYCLPAPER_KDE_LIB}"
+    )
+    target_compile_options(test_cyclpaper_item PRIVATE -Wall -Wextra -Werror)
+    add_test(NAME test_cyclpaper_item COMMAND test_cyclpaper_item)
+    set_tests_properties(test_cyclpaper_item PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    )
+endif()

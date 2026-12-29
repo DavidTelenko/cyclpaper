@@ -5,6 +5,7 @@
 #include <QSGSimpleTextureNode>
 #include <QSGTexture>
 #include <QUrl>
+#include <QWindow>
 
 #include <algorithm>
 #include <cmath>
@@ -17,11 +18,17 @@ CyclpaperItem::CyclpaperItem(QQuickItem *parent)
 }
 
 CyclpaperItem::~CyclpaperItem() {
+    QObject::disconnect(m_windowVisibleConn);
+    QObject::disconnect(m_windowVisibilityConn);
     m_timer.stop();
     if (m_host != nullptr) {
         cyclpaper_kde_host_free(m_host);
         m_host = nullptr;
     }
+}
+
+bool CyclpaperItem::isPaused() const {
+    return m_host == nullptr || cyclpaper_kde_host_is_paused(m_host);
 }
 
 QString CyclpaperItem::normalizePath(const QString &raw) {
@@ -154,22 +161,61 @@ void CyclpaperItem::setLastError(const QString &err) {
 void CyclpaperItem::componentComplete() {
     QQuickItem::componentComplete();
     m_completed = true;
+    connectWindow(window());
     rebuildHost();
 }
 
 void CyclpaperItem::itemChange(ItemChange change, const ItemChangeData &value) {
     QQuickItem::itemChange(change, value);
-    if (change == ItemVisibleHasChanged || change == ItemSceneChange) {
+    if (change == ItemSceneChange) {
+        connectWindow(value.window);
+        updateOcclusion();
+    } else if (change == ItemVisibleHasChanged) {
         updateOcclusion();
     }
 }
 
+void CyclpaperItem::connectWindow(QQuickWindow *win) {
+    if (m_connectedWindow == win) {
+        return;
+    }
+    QObject::disconnect(m_windowVisibleConn);
+    QObject::disconnect(m_windowVisibilityConn);
+    m_connectedWindow = win;
+    if (win != nullptr) {
+        m_windowVisibleConn = connect(
+            win,
+            &QWindow::visibleChanged,
+            this,
+            &CyclpaperItem::updateOcclusion
+        );
+        m_windowVisibilityConn = connect(
+            win,
+            &QWindow::visibilityChanged,
+            this,
+            &CyclpaperItem::updateOcclusion
+        );
+    }
+}
+
 void CyclpaperItem::updateOcclusion() {
+    const QQuickWindow *win = window();
+    const bool windowVisible = win != nullptr
+        && win->isVisible()
+        && win->visibility() != QWindow::Hidden
+        && win->visibility() != QWindow::Minimized;
+    const bool occluded = !(isVisible() && windowVisible);
+    const bool wasOccluded = m_occluded;
+    m_occluded = occluded;
+
     if (m_host == nullptr) {
         return;
     }
-    const bool visible = isVisible() && window() != nullptr && window()->isVisible();
-    cyclpaper_kde_host_set_occluded(m_host, !visible);
+    cyclpaper_kde_host_set_occluded(m_host, occluded);
+    if (wasOccluded && !occluded) {
+        m_elapsed.restart();
+        update();
+    }
 }
 
 void CyclpaperItem::updateTimerInterval() {
@@ -231,7 +277,9 @@ void CyclpaperItem::onTick() {
         m_timer.stop();
         return;
     }
-    update();
+    if (!m_pauseOnOccluded || !m_occluded) {
+        update();
+    }
 }
 
 QSGNode *CyclpaperItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) {
