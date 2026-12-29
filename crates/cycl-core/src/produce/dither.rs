@@ -10,7 +10,7 @@ use crate::manifest::CycleMode;
 
 use super::mask::MaskLabel;
 use super::palette::{AllocatedEffect, PaletteLayout, luminance, nearest_rgb_index};
-use super::{DitherMode, ProduceConfig, RampSort};
+use super::{DitherMode, ProduceConfig};
 
 /// One sub-band target inside a multi-band shimmer effect.
 #[derive(Debug, Clone)]
@@ -70,6 +70,67 @@ fn bayer_centered(x: usize, y: usize, mode: DitherMode) -> f32 {
         DitherMode::Bayer8 => (f32::from(BAYER8[y & 7][x & 7]) + 0.5) / 64.0 - 0.5,
         _ => 0.0,
     }
+}
+
+/// Converts a wave travel angle in degrees (`0°` = `+x`, `90°` = `+y`) into a unit direction
+/// vector `(dx, dy)`, snapping near-cardinal trig epsilon cleanly to `0.0`.
+#[inline]
+fn angle_unit_vec(angle_deg: f32) -> (f32, f32) {
+    let rad = angle_deg.to_radians();
+    let mut dx = rad.cos();
+    let mut dy = rad.sin();
+    if dx.abs() < 1e-6 {
+        dx = 0.0;
+    }
+    if dy.abs() < 1e-6 {
+        dy = 0.0;
+    }
+    (dx, dy)
+}
+
+/// Deterministic integer-lattice hash in `[-1.0, 1.0]` for smooth 2D organic wave warping.
+#[inline]
+fn lattice_hash(ix: i32, iy: i32) -> f32 {
+    let mut h = (ix as u32)
+        .wrapping_mul(0x9E37_79B1)
+        .wrapping_add((iy as u32).wrapping_mul(0x85EB_CA77));
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2C1B_3C6D);
+    h ^= h >> 12;
+    h = h.wrapping_mul(0x297A_2D39);
+    h ^= h >> 15;
+    (h as f32 / u32::MAX as f32) * 2.0 - 1.0
+}
+
+/// Smooth 2D value noise in `[-1.0, 1.0]` with C1 smoothstep interpolation.
+fn value_noise_2d(x: f32, y: f32) -> f32 {
+    let fx = x.floor();
+    let fy = y.floor();
+    let ix = fx as i32;
+    let iy = fy as i32;
+    let tx = x - fx;
+    let ty = y - fy;
+    let u = tx * tx * (3.0 - 2.0 * tx);
+    let v = ty * ty * (3.0 - 2.0 * ty);
+
+    let a = lattice_hash(ix, iy);
+    let b = lattice_hash(ix + 1, iy);
+    let c = lattice_hash(ix, iy + 1);
+    let d = lattice_hash(ix + 1, iy + 1);
+
+    let top = a + (b - a) * u;
+    let bot = c + (d - c) * u;
+    top + (bot - top) * v
+}
+
+/// Two-octave anisotropic organic phase warp in `[-1.0, 1.0]`, elongated along the wave front
+/// (`across`) so shimmer reads as natural water ripples or drifting clouds instead of rigid bars.
+fn organic_wave_warp(along: f32, across: f32, wavelength: f32) -> f32 {
+    let u = across / (wavelength * 2.4).max(4.0);
+    let v = along / (wavelength * 1.4).max(4.0);
+    let n1 = value_noise_2d(u, v);
+    let n2 = value_noise_2d(u * 2.03 + 17.3, v * 2.03 + 31.7);
+    (0.72 * n1 + 0.28 * n2).clamp(-1.0, 1.0)
 }
 
 /// Maps all pixels of `image` into palette indices strictly respecting `layout`, `plans`, and
@@ -138,6 +199,7 @@ pub fn map_indices(
                 let dither = config.effect_dither(eff.effect_index);
                 if eff.ramp_sort.is_directional() {
                     let wavelength = config.effect_wavelength(eff.effect_index);
+                    let angle_deg = config.effect_angle_deg(eff.effect_index);
                     map_directional_flow_region(
                         w,
                         h,
@@ -146,6 +208,7 @@ pub fn map_indices(
                         tag,
                         eff,
                         wavelength,
+                        angle_deg,
                         dither,
                         &mut out,
                     );
@@ -174,6 +237,7 @@ pub fn map_indices(
             } => {
                 let dither = config.effect_dither(*effect_index);
                 let wavelength = config.effect_wavelength(*effect_index);
+                let angle_deg = config.effect_angle_deg(*effect_index);
                 map_multiband_shimmer_region(
                     w,
                     h,
@@ -182,6 +246,7 @@ pub fn map_indices(
                     tag,
                     bands,
                     wavelength,
+                    angle_deg,
                     dither,
                     &mut out,
                 );
@@ -195,9 +260,9 @@ pub fn map_indices(
 /// Maps pixels in a multi-band tonal shimmer region:
 /// 1. Assigns each pixel to its perceptually closest tonal band (with gentle ordered Bayer
 ///    dithering on band transitions so gradients stay seamless).
-/// 2. Assigns the pixel's slot inside that band's closed periodic shimmer wave using a gentle
-///    spatial ripple + local luminance modulation so waves glide smoothly without ever dropping
-///    into wrong dark/bright tones.
+/// 2. Assigns the pixel's slot inside that band's closed periodic shimmer wave using an
+///    organically warped wave traveling along `angle_deg` coupled with source artwork luminance,
+///    preventing rigid straight-line striping while preserving natural tonal structure.
 #[allow(clippy::too_many_arguments)]
 fn map_multiband_shimmer_region(
     w: usize,
@@ -207,6 +272,7 @@ fn map_multiband_shimmer_region(
     tag: i16,
     bands: &[BandTarget],
     wavelength: f32,
+    angle_deg: f32,
     dither: DitherMode,
     out: &mut [u8],
 ) {
@@ -215,6 +281,7 @@ fn map_multiband_shimmer_region(
     }
     let centroids: Vec<[u8; 3]> = bands.iter().map(|b| b.centroid).collect();
     let wavelength = wavelength.max(2.0);
+    let (dx, dy) = angle_unit_vec(angle_deg);
     let bayer_for_boundary = match dither {
         DitherMode::None => DitherMode::None,
         DitherMode::Bayer8 => DitherMode::Bayer8,
@@ -247,13 +314,11 @@ fn map_multiband_shimmer_region(
             let luma_span = (band.hi_luma - band.lo_luma).max(1.0);
             let local_luma_norm = ((luma - band.lo_luma) / luma_span).clamp(0.0, 1.0);
 
-            // Gentle diagonal/forward wave projection: flows down sunbeams (+y, -x) and glides
-            // forward across horizontal pools.
-            let coord = match band.alloc.ramp_sort {
-                RampSort::FlowY => y as f32,
-                RampSort::FlowX => x as f32,
-                RampSort::Luminance | RampSort::Hue => y as f32 - 0.35 * x as f32,
-            };
+            let xf = x as f32;
+            let yf = y as f32;
+            let along = xf * dx + yf * dy;
+            let across = -xf * dy + yf * dx;
+            let warp = organic_wave_warp(along, across, wavelength);
 
             let dither_offset = match dither {
                 DitherMode::Bayer4 | DitherMode::Bayer8 => bayer_centered(x, y, dither),
@@ -261,14 +326,15 @@ fn map_multiband_shimmer_region(
             };
 
             if band.alloc.mode != CycleMode::Pingpong {
-                let base_phase = coord / wavelength + (local_luma_norm - 0.5) * 0.45;
+                let base_phase =
+                    along / wavelength + warp * 0.75 + (local_luma_norm - 0.5) * 0.65;
                 let slot_pos = (base_phase * slots_f + dither_offset).rem_euclid(slots_f);
                 let chosen = (slot_pos.round() as usize) % slots;
                 out[i] = band.alloc.start + chosen as u8;
             } else {
-                let u = (coord / wavelength).rem_euclid(2.0);
+                let u = (along / wavelength + warp * 0.5).rem_euclid(2.0);
                 let tri = if u <= 1.0 { u } else { 2.0 - u };
-                let blended = (tri * 0.5 + local_luma_norm * 0.5).clamp(0.0, 1.0);
+                let blended = (tri * 0.45 + local_luma_norm * 0.55).clamp(0.0, 1.0);
                 let max_slot = (slots - 1) as f32;
                 let slot_pos = (blended * max_slot + dither_offset).clamp(0.0, max_slot);
                 out[i] = band.alloc.start + slot_pos.round() as u8;
@@ -393,6 +459,7 @@ fn map_directional_flow_region(
     tag: i16,
     eff: &AllocatedEffect,
     wavelength: f32,
+    angle_deg: f32,
     dither: DitherMode,
     out: &mut [u8],
 ) {
@@ -418,6 +485,7 @@ fn map_directional_flow_region(
     let periodic = eff.mode != CycleMode::Pingpong;
     let wavelength = wavelength.max(2.0);
     let slots_f = slots as f32;
+    let (dx, dy) = angle_unit_vec(angle_deg);
 
     let mut phase_err = if matches!(dither, DitherMode::FloydSteinberg | DitherMode::Atkinson) {
         vec![0.0f32; w * h]
@@ -452,11 +520,7 @@ fn map_directional_flow_region(
             let c = image[i];
             let luma_norm = ((luminance([c[0], c[1], c[2]]) as f32 - p_lo) / luma_span)
                 .clamp(0.0, 1.0);
-            let coord = match eff.ramp_sort {
-                RampSort::FlowY => y as f32,
-                RampSort::FlowX => x as f32,
-                _ => 0.0,
-            };
+            let coord = x as f32 * dx + y as f32 * dy;
 
             if periodic {
                 // Spatial wave advances along +coord (`Forward` rotates right -> motion along +coord,

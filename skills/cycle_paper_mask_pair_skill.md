@@ -16,6 +16,7 @@ Use this workflow to produce a base artwork image, a matching flat semantic mask
    - Reference the exact generated base image so silhouettes, edges, and aspect ratio stay aligned.
    - Use **flat, unshaded, solid colors** with no gradients, lighting, or textures.
    - Prefer PNG (lossless) over JPEG when possible to avoid compression fringes on mask borders.
+   - Only mask genuinely luminous mist/sky/glints with `#FFF2A6` — leave dark shadowed archways, distant dark foliage, and rocks strictly `#000000` (static).
 3. **Use the fixed semantic color table**
    - `#000000` — Static / unmasked background
    - `#00A8FF` — Waterfalls / fast directional flow (`flow_y`, `forward`, 1 band)
@@ -49,7 +50,8 @@ slots = 16
 rate_hz = 10.0
 mode = "forward"        # forward | reverse | pingpong
 ramp_sort = "flow_y"    # luminance | hue | flow_y | flow_x
-wavelength = 24.0       # optional wave period in pixels for flow_y / flow_x
+wavelength = 24.0       # optional wave period in pixels
+angle_deg = 90.0        # travel direction: 0 = +x (right), 90 = +y (down), 180 = -x, 270 = -y
 
 [[effects]]
 color = "#1B3B6F"
@@ -58,9 +60,10 @@ slots = 24
 rate_hz = 4.5
 mode = "forward"
 ramp_sort = "luminance"
-wavelength = 14.0
+wavelength = 18.0
 bands = 4               # tonal shimmer sub-bands (prevents dark/bright inversion)
-shimmer = 0.18
+shimmer = 0.11          # 0.02..=1.0 luminance shimmer amplitude
+angle_deg = 90.0        # horizontally elongated ripples advancing gently downward
 
 [[effects]]
 color = "#FFF2A6"
@@ -69,9 +72,10 @@ slots = 24
 rate_hz = 3.5
 mode = "forward"
 ramp_sort = "luminance"
-wavelength = 22.0
+wavelength = 36.0
 bands = 4
-shimmer = 0.16
+shimmer = 0.08
+angle_deg = 0.0         # horizontal cloud/mist drift (e.g. set 110.0 for slanted sunbeams)
 ```
 
 5. **Run `cycl produce` and validate**

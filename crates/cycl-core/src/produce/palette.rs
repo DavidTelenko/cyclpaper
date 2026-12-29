@@ -675,15 +675,28 @@ pub fn build_tonal_bands(
         groups[idx].push(rgb);
     }
 
-    // Keep only populated clusters (merging tiny outlier clusters into their nearest larger
-    // centroid so no sub-band wastes palette slots or becomes empty after boundary dithering).
+    // Keep populated clusters, AND preserve tonally distinct outlier clusters (>= 4 px whose
+    // luminance differs by > 35 from every kept centroid) so small dark/bright details inside
+    // a mask never get forcibly recolored into the wrong brightness band.
     let min_cluster_pixels = (raw_pixels.len() / (target_bands * 12)).max(4);
-    let kept_centroids: Vec<[u8; 3]> = centroids
+    let mut kept_centroids: Vec<[u8; 3]> = centroids
         .iter()
         .zip(&groups)
         .filter(|(_, g)| g.len() >= min_cluster_pixels)
         .map(|(&c, _)| c)
         .collect();
+    for (&c, g) in centroids.iter().zip(&groups) {
+        if g.len() >= 4 && g.len() < min_cluster_pixels {
+            let l_c = luminance(c);
+            let far_from_all = kept_centroids
+                .iter()
+                .all(|&k| (luminance(k) - l_c).abs() > 35.0);
+            if far_from_all {
+                kept_centroids.push(c);
+            }
+        }
+    }
+    sort_rgb_by_luminance(&mut kept_centroids);
     let final_centroids = if kept_centroids.is_empty() {
         centroids
     } else {
@@ -707,8 +720,8 @@ pub fn build_tonal_bands(
     let base_slots = total_slots / band_count;
     let extra_slots = total_slots % band_count;
 
-    let max_amp = f64::from(shimmer.clamp(0.05, 1.0)) * 100.0;
-    let min_amp = (max_amp * 0.45).max(7.0);
+    let max_amp = f64::from(shimmer.clamp(0.02, 1.0)) * 100.0;
+    let min_amp = (max_amp * 0.45).clamp(3.0, max_amp);
 
     let mut bands = Vec::with_capacity(band_count);
     for (i, mut group) in active_groups.into_iter().enumerate() {
@@ -839,6 +852,7 @@ mod tests {
             wavelength: None,
             bands: None,
             shimmer: None,
+            angle_deg: None,
         }
     }
 

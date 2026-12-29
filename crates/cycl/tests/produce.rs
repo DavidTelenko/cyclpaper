@@ -657,3 +657,80 @@ rate_hz = 6.0
     assert!(json.contains("slots_clamped"), "{json}");
     ok(&["validate", "--strict", "--check-images", s(&clamped_dir)]);
 }
+
+/// Configurable `angle_deg` in `mask-effects.toml` controls shimmer travel direction cleanly.
+#[test]
+fn configurable_shimmer_angle_deg_changes_scene_deterministically() {
+    let dir = tempfile::tempdir().unwrap();
+    let base_path = dir.path().join("base.png");
+    let mask_path = dir.path().join("mask.png");
+
+    let (w, h) = (48u32, 48u32);
+    let base = ImageBuffer::from_fn(w, h, |x, y| {
+        let v = (180 + ((x + y) / 3).min(60)) as u8;
+        Rgba([v, v, v.saturating_sub(15), 255])
+    });
+    let mask = ImageBuffer::from_fn(w, h, |_, _| Rgb([0xFF, 0xF2, 0xA6]));
+    write_rgba_png(&base_path, &base);
+    write_rgb_image(&mask_path, &mask);
+
+    let cfg_0 = dir.path().join("angle_0.toml");
+    let cfg_110 = dir.path().join("angle_110.toml");
+    let make_toml = |angle: f32| {
+        format!(
+            r##"
+[defaults]
+erode_border = 0
+
+[[effects]]
+color = "#FFF2A6"
+name = "mist"
+slots = 24
+rate_hz = 3.5
+mode = "forward"
+ramp_sort = "luminance"
+wavelength = 20.0
+bands = 4
+shimmer = 0.08
+angle_deg = {angle}
+"##
+        )
+    };
+    std::fs::write(&cfg_0, make_toml(0.0)).unwrap();
+    std::fs::write(&cfg_110, make_toml(110.0)).unwrap();
+
+    let out_0 = dir.path().join("scene_0");
+    let out_110 = dir.path().join("scene_110");
+    ok(&[
+        "produce",
+        "--image",
+        s(&base_path),
+        "--mask",
+        s(&mask_path),
+        "--config",
+        s(&cfg_0),
+        "--out",
+        s(&out_0),
+        "--strict",
+    ]);
+    ok(&[
+        "produce",
+        "--image",
+        s(&base_path),
+        "--mask",
+        s(&mask_path),
+        "--config",
+        s(&cfg_110),
+        "--out",
+        s(&out_110),
+        "--strict",
+    ]);
+    ok(&["validate", "--strict", "--check-images", s(&out_0)]);
+    ok(&["validate", "--strict", "--check-images", s(&out_110)]);
+
+    assert_ne!(
+        std::fs::read(out_0.join("scene.png")).unwrap(),
+        std::fs::read(out_110.join("scene.png")).unwrap(),
+        "different angle_deg configs must produce different shimmer projections"
+    );
+}

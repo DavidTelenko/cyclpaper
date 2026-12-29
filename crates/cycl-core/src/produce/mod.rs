@@ -35,8 +35,8 @@ pub const DEFAULT_MIN_STATIC_SLOTS: usize = 16;
 pub const DEFAULT_ERODE_BORDER: u8 = 1;
 /// Default spatial wave period (in pixels) for `flow_y` / `flow_x` ramps.
 pub const DEFAULT_FLOW_WAVELENGTH: f32 = 24.0;
-/// Default luminance shimmer amplitude for tonally-bounded multi-band cycles (`0.18` ≈ ±18 luma).
-pub const DEFAULT_SHIMMER: f32 = 0.18;
+/// Default luminance shimmer amplitude for tonally-bounded multi-band cycles (`0.10` ≈ ±10 luma).
+pub const DEFAULT_SHIMMER: f32 = 0.10;
 
 /// RGB color used to identify a semantic region in a mask image.
 ///
@@ -195,9 +195,14 @@ pub struct EffectSpec {
     /// regions automatically split into tonal bands to avoid dark/bright inversion.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bands: Option<u8>,
-    /// Optional luminance shimmer amplitude in `[0.05, 1.0]` for multi-band shimmer waves.
+    /// Optional luminance shimmer amplitude in `[0.02, 1.0]` for multi-band shimmer waves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shimmer: Option<f32>,
+    /// Optional wave travel direction in degrees (`0.0` = right `+x`, `90.0` = down `+y`,
+    /// `180.0` = left `-x`, `270.0` = up `-y`). Controls both multi-band shimmer travel and
+    /// directional (`flow_y` / `flow_x`) projection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub angle_deg: Option<f32>,
 }
 
 /// Global defaults applied to mask snapping, palette budgeting, and quantization.
@@ -307,6 +312,7 @@ pub fn default_effects() -> Vec<EffectSpec> {
             wavelength: None,
             bands: Some(1),
             shimmer: None,
+            angle_deg: Some(90.0),
         },
         EffectSpec {
             color: MaskColor::POOLS,
@@ -317,9 +323,10 @@ pub fn default_effects() -> Vec<EffectSpec> {
             ramp_sort: RampSort::Luminance,
             tolerance: None,
             dither: None,
-            wavelength: Some(14.0),
+            wavelength: Some(18.0),
             bands: Some(4),
-            shimmer: Some(0.18),
+            shimmer: Some(0.11),
+            angle_deg: Some(90.0),
         },
         EffectSpec {
             color: MaskColor::MIST,
@@ -330,9 +337,10 @@ pub fn default_effects() -> Vec<EffectSpec> {
             ramp_sort: RampSort::Luminance,
             tolerance: None,
             dither: None,
-            wavelength: Some(22.0),
+            wavelength: Some(36.0),
             bands: Some(4),
-            shimmer: Some(0.16),
+            shimmer: Some(0.08),
+            angle_deg: Some(0.0),
         },
         EffectSpec {
             color: MaskColor::FIRE,
@@ -346,6 +354,7 @@ pub fn default_effects() -> Vec<EffectSpec> {
             wavelength: None,
             bands: Some(1),
             shimmer: None,
+            angle_deg: Some(90.0),
         },
         EffectSpec {
             color: MaskColor::ARCANE,
@@ -356,9 +365,10 @@ pub fn default_effects() -> Vec<EffectSpec> {
             ramp_sort: RampSort::Hue,
             tolerance: None,
             dither: None,
-            wavelength: Some(20.0),
+            wavelength: Some(28.0),
             bands: Some(4),
-            shimmer: Some(0.20),
+            shimmer: Some(0.14),
+            angle_deg: Some(270.0),
         },
     ]
 }
@@ -473,12 +483,23 @@ impl ProduceConfig {
                 ));
             }
             if let Some(s) = eff.shimmer
-                && (!s.is_finite() || !(0.05..=1.0).contains(&s))
+                && (!s.is_finite() || !(0.02..=1.0).contains(&s))
             {
                 return Err(Error::invalid(
                     path,
                     format!(
-                        "effects[{i}] ({}): shimmer must be within 0.05..=1.0, got {s}",
+                        "effects[{i}] ({}): shimmer must be within 0.02..=1.0, got {s}",
+                        eff.name
+                    ),
+                ));
+            }
+            if let Some(angle) = eff.angle_deg
+                && !angle.is_finite()
+            {
+                return Err(Error::invalid(
+                    path,
+                    format!(
+                        "effects[{i}] ({}): angle_deg must be finite, got {angle}",
                         eff.name
                     ),
                 ));
@@ -509,6 +530,18 @@ impl ProduceConfig {
     /// Effective luminance shimmer amplitude for effect index `idx`.
     pub fn effect_shimmer(&self, idx: usize) -> f32 {
         self.effects[idx].shimmer.unwrap_or(DEFAULT_SHIMMER)
+    }
+
+    /// Effective wave travel direction in degrees (`0.0` = `+x`, `90.0` = `+y`).
+    pub fn effect_angle_deg(&self, idx: usize) -> f32 {
+        let spec = &self.effects[idx];
+        if let Some(angle) = spec.angle_deg {
+            return angle;
+        }
+        match spec.ramp_sort {
+            RampSort::FlowY => 90.0,
+            RampSort::FlowX | RampSort::Luminance | RampSort::Hue => 0.0,
+        }
     }
 }
 
@@ -733,16 +766,22 @@ pub fn produce_scene(
         if target_bands > 1 {
             let shimmer = config.effect_shimmer(eff.effect_index);
             let bands = build_tonal_bands(samples, eff.slots(), target_bands, eff.mode, shimmer);
-            if bands.len() > 1 {
+            if !bands.is_empty() {
+                let multi = bands.len() > 1;
                 let mut cursor = usize::from(eff.start);
                 let mut targets = Vec::with_capacity(bands.len());
                 for (b_idx, band) in bands.into_iter().enumerate() {
                     let b_slots = band.ramp.len();
                     let start = cursor as u8;
                     let end = (cursor + b_slots - 1) as u8;
+                    let name = if multi {
+                        format!("{}_{}", eff.name, b_idx + 1)
+                    } else {
+                        eff.name.clone()
+                    };
                     let alloc = AllocatedEffect {
                         effect_index: eff.effect_index,
-                        name: format!("{}_{}", eff.name, b_idx + 1),
+                        name,
                         start,
                         end,
                         rate_hz: eff.rate_hz,
@@ -797,7 +836,34 @@ pub fn produce_scene(
     );
     let image = IndexedImage::new(width, height, palette, pixels)?;
 
-    // 8. Build version: 1 CycleManifest.
+    // 8. Guardrail: warn if any emitted cycle has a severe open-ramp luminance wrap or
+    //    high-contrast pingpong inversion that would look photo-negative during playback.
+    for eff in &layout.effects {
+        let slice = &image.palette[usize::from(eff.start)..=usize::from(eff.end)];
+        if slice.len() < 3 {
+            continue;
+        }
+        let first_luma = luminance([slice[0][0], slice[0][1], slice[0][2]]);
+        let last = slice[slice.len() - 1];
+        let last_luma = luminance([last[0], last[1], last[2]]);
+        let seam_jump = (last_luma - first_luma).abs();
+        let (min_l, max_l) = slice.iter().fold((f64::MAX, f64::MIN), |(lo, hi), c| {
+            let l = luminance([c[0], c[1], c[2]]);
+            (lo.min(l), hi.max(l))
+        });
+        let span = max_l - min_l;
+        if seam_jump > 75.0 || (eff.mode == CycleMode::Pingpong && span > 95.0) {
+            warnings.push(ProduceWarning::new(
+                "high_contrast_cycle_wrap",
+                format!(
+                    "cycle `{}` ({}..={}, {:?}) has luminance span {:.0} (seam jump {:.0}), which may invert brightness during animation; prefer multi-band forward shimmer (`bands = 4`, `mode = \"forward\"`)",
+                    eff.name, eff.start, eff.end, eff.mode, span, seam_jump
+                ),
+            ));
+        }
+    }
+
+    // 9. Build version: 1 CycleManifest.
     let cycles = layout
         .effects
         .iter()
@@ -982,6 +1048,14 @@ mod tests {
         let mut static_clash = ProduceConfig::default();
         static_clash.effects[0].color = MaskColor::BLACK;
         assert!(static_clash.validate("c.toml").is_err());
+
+        let mut nan_angle = ProduceConfig::default();
+        nan_angle.effects[1].angle_deg = Some(f32::NAN);
+        assert!(nan_angle.validate("c.toml").is_err());
+
+        let mut tiny_shimmer = ProduceConfig::default();
+        tiny_shimmer.effects[1].shimmer = Some(0.01);
+        assert!(tiny_shimmer.validate("c.toml").is_err());
     }
 
     #[test]
@@ -1101,5 +1175,139 @@ mod tests {
         assert_eq!(lenient.warnings.len(), 1);
         assert_eq!(lenient.warnings[0].code, "unmapped_mask_colors");
         assert!(lenient.manifest.cycles.is_empty());
+    }
+
+    #[test]
+    fn angle_deg_controls_shimmer_direction_and_avoids_rigid_stripes() {
+        let (w, h) = (64u32, 64u32);
+        // Smooth flat overcast sky: without organic warping, columns (at 0°) or rows (at 90°)
+        // would be completely uniform straight zebra bars.
+        let image = vec![[210, 215, 200, 255]; (w * h) as usize];
+        let mask = vec![MaskColor::MIST.rgb(); (w * h) as usize];
+
+        let mut cfg_horiz = ProduceConfig::default();
+        cfg_horiz.defaults.erode_border = 0;
+        cfg_horiz.defaults.dither = DitherMode::None;
+        cfg_horiz.effects[2].angle_deg = Some(0.0);
+        cfg_horiz.effects[2].wavelength = Some(16.0);
+
+        let mut cfg_vert = cfg_horiz.clone();
+        cfg_vert.effects[2].angle_deg = Some(90.0);
+
+        let opts = ProduceOptions {
+            strict: true,
+            ..Default::default()
+        };
+        let horiz = produce_scene(w, h, &image, &mask, &cfg_horiz, &opts).unwrap();
+        let vert = produce_scene(w, h, &image, &mask, &cfg_vert, &opts).unwrap();
+
+        assert_ne!(
+            horiz.image.pixels, vert.image.pixels,
+            "angle_deg must change shimmer wave orientation"
+        );
+
+        // Along a single constant-x column at angle_deg=0°, organic warping must vary the
+        // assigned palette index rather than drawing a rigid vertical stripe.
+        let col_x = 16usize;
+        let col_indices: BTreeSet<u8> = (0..h as usize)
+            .map(|y| horiz.image.pixels[y * w as usize + col_x])
+            .collect();
+        assert!(
+            col_indices.len() >= 3,
+            "expected organic variation along wave front, got only {col_indices:?}"
+        );
+    }
+
+    #[test]
+    fn outlier_dark_patch_inside_bright_mask_keeps_own_tonal_band() {
+        let (w, h) = (64u32, 64u32);
+        let mut image = Vec::with_capacity((w * h) as usize);
+        let mask = vec![MaskColor::MIST.rgb(); (w * h) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                if (28..34).contains(&x) && (28..34).contains(&y) {
+                    // Small 6x6 (36 px, <1% of 4096 px) dark olive patch inside bright sky.
+                    image.push([65, 72, 54, 255]);
+                } else {
+                    let v = (185 + ((x + y) / 3).min(55)) as u8;
+                    image.push([v, v.saturating_add(4), v.saturating_sub(12), 255]);
+                }
+            }
+        }
+
+        let mut cfg = ProduceConfig::default();
+        cfg.defaults.erode_border = 0;
+        let scene = produce_scene(
+            w,
+            h,
+            &image,
+            &mask,
+            &cfg,
+            &ProduceOptions {
+                strict: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        let dark_idx = scene.image.pixels[(31 * w + 31) as usize] as usize;
+        let bright_idx = scene.image.pixels[(5 * w + 5) as usize] as usize;
+        let mut anim = Animator::new(&scene.image.palette, &scene.manifest.cycles, BlendMode::Blend);
+        for step in 0..12 {
+            anim.seek_ms(f64::from(step) * 200.0);
+            let pal = anim.palette();
+            let dl = luminance([pal[dark_idx][0], pal[dark_idx][1], pal[dark_idx][2]]);
+            let bl = luminance([pal[bright_idx][0], pal[bright_idx][1], pal[bright_idx][2]]);
+            assert!(
+                dl < 110.0,
+                "dark outlier patch blew out bright at step {step}: luma={dl:.1} ({:?})",
+                pal[dark_idx]
+            );
+            assert!(
+                bl > 165.0,
+                "bright sky dropped dark at step {step}: luma={bl:.1} ({:?})",
+                pal[bright_idx]
+            );
+        }
+    }
+
+    #[test]
+    fn high_contrast_open_pingpong_cycle_emits_guardrail_warning() {
+        let (w, h) = (32u32, 16u32);
+        let mut image = Vec::with_capacity((w * h) as usize);
+        let mask = vec![MaskColor::POOLS.rgb(); (w * h) as usize];
+        for _y in 0..h {
+            for x in 0..w {
+                let v = (20 + x * 7).min(240) as u8;
+                image.push([v, v, v, 255]);
+            }
+        }
+
+        let mut cfg = ProduceConfig::default();
+        cfg.defaults.erode_border = 0;
+        // Explicitly force the problematic single-band open pingpong ramp.
+        cfg.effects[1].bands = Some(1);
+        cfg.effects[1].mode = CycleMode::Pingpong;
+
+        let scene = produce_scene(
+            w,
+            h,
+            &image,
+            &mask,
+            &cfg,
+            &ProduceOptions {
+                strict: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(
+            scene
+                .warnings
+                .iter()
+                .any(|w| w.code == "high_contrast_cycle_wrap"),
+            "expected high_contrast_cycle_wrap warning, got {:?}",
+            scene.warnings
+        );
     }
 }
