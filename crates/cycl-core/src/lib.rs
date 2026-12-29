@@ -18,6 +18,7 @@ mod json;
 pub mod loader;
 pub mod manifest;
 pub mod pack;
+pub mod produce;
 pub mod render;
 pub mod schedule;
 pub mod schema;
